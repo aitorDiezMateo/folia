@@ -184,6 +184,83 @@ CREATE TABLE IF NOT EXISTS discover_cache (
     expires_at DATETIME NOT NULL
 );
 
+-- Scoped bearer tokens for external agents (only SHA-256 hash stored)
+CREATE TABLE IF NOT EXISTS agent_tokens (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    scopes_json TEXT NOT NULL,
+    daily_budget_usd REAL DEFAULT 2.0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    last_used_at DATETIME,
+    revoked_at DATETIME
+);
+
+-- Audit trail of agent actions for human review
+CREATE TABLE IF NOT EXISTS agent_audit_log (
+    id TEXT PRIMARY KEY,
+    actor_type TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    run_id TEXT DEFAULT '',
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT DEFAULT '',
+    summary TEXT DEFAULT '',
+    payload_json TEXT DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Headless autonomous agent runs
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    project_id TEXT DEFAULT '',
+    paper_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT 'folia-agent',
+    status TEXT NOT NULL DEFAULT 'queued',
+    requires_approval BOOLEAN DEFAULT 0,
+    approval_prompt TEXT DEFAULT '',
+    budget_usd_limit REAL DEFAULT 1.0,
+    budget_usd_spent REAL DEFAULT 0.0,
+    params_json TEXT DEFAULT '{}',
+    checkpoint_json TEXT DEFAULT '{}',
+    result_json TEXT DEFAULT '{}',
+    error_message TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    started_at DATETIME,
+    finished_at DATETIME,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Ordered progress events emitted by autonomous runs (SSE stream backing store)
+CREATE TABLE IF NOT EXISTS agent_events (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    message TEXT DEFAULT '',
+    data_json TEXT DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Scheduled literature watchers per project
+CREATE TABLE IF NOT EXISTS literature_watchers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    query TEXT NOT NULL,
+    sources_json TEXT DEFAULT '["openalex","semantic_scholar","arxiv"]',
+    seed_paper_id TEXT DEFAULT '',
+    interval_hours INTEGER DEFAULT 168,
+    enabled BOOLEAN DEFAULT 1,
+    auto_import BOOLEAN DEFAULT 0,
+    last_run_at DATETIME,
+    last_result_json TEXT DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Full-text lexical index (BM25 via FTS5)
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     chunk_id UNINDEXED,
@@ -214,6 +291,10 @@ CREATE INDEX IF NOT EXISTS idx_studio_artifacts_project ON studio_artifacts(proj
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_paper ON llm_usage(paper_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_discover_cache_expires ON discover_cache(expires_at);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_status ON agent_runs(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_events_run ON agent_events(run_id, seq ASC);
+CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_literature_watchers_project ON literature_watchers(project_id, created_at DESC);
 """
 
 DEFAULT_SETTINGS = {
@@ -277,6 +358,12 @@ DEFAULT_SETTINGS = {
         "crossref_email": "",
         "unpaywall_enabled": True,
     },
+    "agent_security": {
+        "require_token_for_mcp": False,
+        "require_token_for_a2a": False,
+        "default_run_budget_usd": 1.0,
+        "daily_agent_budget_usd": 5.0,
+    },
 }
 
 
@@ -322,9 +409,48 @@ class Database:
         with self.connection() as conn:
             conn.executescript(SCHEMA_SQL)
             # Additive migrations for databases created by earlier versions.
-            columns = {row["name"] for row in conn.execute("PRAGMA table_info(papers)")}
-            if "references_json" not in columns:
-                conn.execute("ALTER TABLE papers ADD COLUMN references_json TEXT DEFAULT ''")
+            migrations: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+                (
+                    "papers",
+                    (
+                        ("references_json", "TEXT DEFAULT ''"),
+                        ("created_by", "TEXT DEFAULT 'human'"),
+                        ("run_id", "TEXT DEFAULT ''"),
+                    ),
+                ),
+                (
+                    "llm_usage",
+                    (
+                        ("actor_type", "TEXT DEFAULT 'human'"),
+                        ("actor_name", "TEXT DEFAULT ''"),
+                        ("run_id", "TEXT DEFAULT ''"),
+                    ),
+                ),
+                (
+                    "living_blocks",
+                    (
+                        ("created_by", "TEXT DEFAULT 'human'"),
+                        ("run_id", "TEXT DEFAULT ''"),
+                        ("review_status", "TEXT DEFAULT 'accepted'"),
+                    ),
+                ),
+                (
+                    "studio_artifacts",
+                    (
+                        ("created_by", "TEXT DEFAULT 'human'"),
+                        ("run_id", "TEXT DEFAULT ''"),
+                        ("review_status", "TEXT DEFAULT 'accepted'"),
+                    ),
+                ),
+            )
+            for table, cols in migrations:
+                existing_cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+                for col_name, col_def in cols:
+                    if col_name not in existing_cols:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_llm_usage_actor ON llm_usage(actor_type, created_at DESC)"
+            )
             if self.vec_available:
                 conn.execute(
                     f"""

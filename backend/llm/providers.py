@@ -89,6 +89,12 @@ class LLMError(RuntimeError):
     status: int = 0
 
 
+class BudgetExceededError(LLMError):
+    """Raised when an agent or autonomous run exceeds its configured spend cap or scope."""
+
+    status: int = 402
+
+
 def _api_error(provider: str, status: int, body: bytes) -> LLMError:
     text = body.decode("utf-8", errors="replace")
     try:
@@ -346,6 +352,10 @@ class LLMRouter:
         default_paper_id: str = "",
         default_operation: str = "",
         rate_limit_recorder: Callable[[str, str, dict[str, Any]], Any] | None = None,
+        actor_type: str = "human",
+        actor_name: str = "",
+        run_id: str = "",
+        budget_guard: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = app_settings or {}
         self.providers = self.settings.get("providers") or {}
@@ -354,6 +364,10 @@ class LLMRouter:
         self.default_paper_id = default_paper_id
         self.default_operation = default_operation
         self.rate_limit_recorder = rate_limit_recorder
+        self.actor_type = actor_type
+        self.actor_name = actor_name
+        self.run_id = run_id
+        self.budget_guard = budget_guard
 
     def _record_rate_limits(self, provider: str, model: str, headers: Mapping[str, str]) -> None:
         """Telemetry only, like ``_record``."""
@@ -379,18 +393,23 @@ class LLMRouter:
         if not self.usage_recorder or not usage or usage.total <= 0:
             return
         try:
-            self.usage_recorder(
-                paper_id=paper_id or self.default_paper_id,
-                operation=operation or self.default_operation or "other",
-                provider=provider,
-                model=model,
-                profile=profile,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                cache_creation_tokens=usage.cache_creation_tokens,
-                cache_read_tokens=usage.cache_read_tokens,
-                estimated_cost_usd=estimate_cost_usd(provider, model, usage),
-            )
+            kwargs: dict[str, Any] = {
+                "paper_id": paper_id or self.default_paper_id,
+                "operation": operation or self.default_operation or "other",
+                "provider": provider,
+                "model": model,
+                "profile": profile,
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cache_creation_tokens": usage.cache_creation_tokens,
+                "cache_read_tokens": usage.cache_read_tokens,
+                "estimated_cost_usd": estimate_cost_usd(provider, model, usage),
+            }
+            if self.actor_type != "human" or self.actor_name or self.run_id:
+                kwargs["actor_type"] = self.actor_type
+                kwargs["actor_name"] = self.actor_name
+                kwargs["run_id"] = self.run_id
+            self.usage_recorder(**kwargs)
         except Exception:
             logger.warning("Could not record LLM usage", exc_info=True)
 
@@ -457,6 +476,8 @@ class LLMRouter:
         provider, model = self._pick_provider(profile)
         if not provider:
             return None
+        if self.budget_guard and provider in ("anthropic", "openai", "gemini"):
+            self.budget_guard(provider)
         cfg = self.providers[provider]
         meta = {"profile": profile, "operation": operation, "paper_id": paper_id}
         full_prompt = _with_context(cached_context, prompt)
@@ -676,6 +697,8 @@ class LLMRouter:
         provider, model = self._pick_provider(profile)
         if not provider:
             return None
+        if self.budget_guard and provider in ("anthropic", "openai", "gemini"):
+            self.budget_guard(provider)
         extra: dict[str, Any] = {"timeout": _LONG_TIMEOUT} if long_output else {}
         meta = {"profile": profile, "operation": operation, "paper_id": paper_id}
         full_prompt = _with_context(cached_context, prompt)

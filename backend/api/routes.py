@@ -2031,9 +2031,12 @@ async def get_usage(
     paper_id: str | None = None,
     days: int = Query(default=30, ge=1, le=365),
     hours: int | None = Query(default=None, ge=1, le=720),
+    actor_type: str | None = Query(default=None, pattern="^(human|agent)$"),
     repo: Repository = Depends(get_repo),
 ) -> dict[str, Any]:
-    return repo.get_usage_summary(paper_id=paper_id, days=days, hours=hours)
+    return repo.get_usage_summary(
+        paper_id=paper_id, days=days, hours=hours, actor_type=actor_type
+    )
 
 
 @router.delete("/usage")
@@ -2166,24 +2169,45 @@ async def detect_providers(repo: Repository = Depends(get_repo)) -> dict[str, An
 
 @router.get("/mcp/info")
 async def mcp_info() -> dict[str, Any]:
+    from backend.mcp.server import (
+        MCP_PROMPTS_MANIFEST,
+        MCP_RESOURCES_MANIFEST,
+        MCP_TOOLS_MANIFEST,
+    )
+
     repo_root = str(Path(__file__).resolve().parent.parent.parent)
+    http_url = f"http://{settings.host}:{settings.port}/mcp"
     return {
         "server_name": "folia-local",
-        "tools": [
-            "list_projects",
-            "list_papers",
-            "search_papers",
-            "get_paper_section",
-            "pin_block_to_living_paper",
-        ],
+        "protocol": "mcp-2.0",
+        "tools": list(MCP_TOOLS_MANIFEST),
+        "resources": list(MCP_RESOURCES_MANIFEST),
+        "prompts": list(MCP_PROMPTS_MANIFEST),
+        "streamable_http_url": http_url,
+        "http_config_snippet": {
+            "mcpServers": {
+                "folia": {
+                    "url": http_url,
+                }
+            }
+        },
         "command": sys.executable,
         "args": ["-m", "backend.mcp.server"],
         "cwd": repo_root,
+        "cli_example": "uv run --project backend folia --agent-manifest",
+        "skill_path": f"{repo_root}/agent-kit/SKILL.md",
         "config_snippet": {
             "mcpServers": {
                 "folia": {
                     "command": "uv",
-                    "args": ["run", "--project", f"{repo_root}/backend", "python", "-m", "backend.mcp.server"],
+                    "args": [
+                        "run",
+                        "--project",
+                        f"{repo_root}/backend",
+                        "python",
+                        "-m",
+                        "backend.mcp.server",
+                    ],
                     "env": {"FOLIA_DATA_DIR": str(settings.data_dir)},
                 }
             }
@@ -2193,7 +2217,14 @@ async def mcp_info() -> dict[str, Any]:
 
 # ---------- Studio 2.0: Artifact Library ----------
 StudioKind = Literal[
-    "architecture", "algorithm", "prereq", "table_chart", "micro_sim", "custom_lab", "reviewer2"
+    "architecture",
+    "algorithm",
+    "algorithm_spec",
+    "prereq",
+    "table_chart",
+    "micro_sim",
+    "custom_lab",
+    "reviewer2",
 ]
 _MAX_INITIAL_DATA = 2_000_000
 _MAX_MULTI_PAPERS = 8
@@ -2265,6 +2296,44 @@ async def _resolve_scope(
         label = f"Cropped region ({scope_ref})" if scope_ref else "Cropped region"
         return crop_text.strip(), label
     return "", paper.title
+
+
+class AlgorithmSpecRequest(BaseModel):
+    focus: str = Field("", max_length=2000)
+    save_artifact: bool = True
+    language: str | None = None
+
+
+@router.post("/papers/{paper_id}/algorithm-spec")
+async def paper_algorithm_spec(
+    paper_id: str,
+    payload: AlgorithmSpecRequest = AlgorithmSpecRequest(),
+    repo: Repository = Depends(get_repo),
+) -> dict[str, Any]:
+    from backend.agent.auth import AgentActionError, current_principal, make_agent_router
+    from backend.agent.service import extract_algorithm_spec_for_paper
+
+    paper = repo.get_paper(paper_id)
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    lang, _ = _resolve_lang(repo, paper, payload.language)
+    principal = current_principal()
+    llm_router = (
+        make_agent_router(repo, paper_id, "algorithm_spec")
+        if principal and principal.actor_type == "agent"
+        else _make_router(repo, paper_id, "algorithm_spec")
+    )
+    try:
+        return await extract_algorithm_spec_for_paper(
+            repo,
+            llm_router,
+            paper_id=paper_id,
+            focus=payload.focus,
+            save_artifact=payload.save_artifact,
+            language=lang,
+        )
+    except AgentActionError as exc:
+        raise HTTPException(status_code=exc.http_status, detail=exc.to_envelope()) from exc
 
 
 @router.get("/papers/{paper_id}/studio/artifacts", response_model=list[StudioArtifactOut])

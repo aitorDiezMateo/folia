@@ -8,11 +8,18 @@ from typing import Any
 
 from backend.db.database import DEFAULT_SETTINGS, Database
 from backend.db.models import (
+    AgentAuditOut,
+    AgentEventOut,
+    AgentRunOut,
+    AgentTokenOut,
     ChatMessageOut,
     CitationChip,
     HighlightCreate,
     HighlightOut,
     HighlightUpdate,
+    LiteratureWatcherCreate,
+    LiteratureWatcherOut,
+    LiteratureWatcherUpdate,
     LivingBlockCreate,
     LivingBlockOut,
     LivingBlockUpdate,
@@ -243,6 +250,8 @@ class Repository:
             is_indexed=bool(r["is_indexed"]),
             created_at=str(r["created_at"] or ""),
             group_ids=[g["group_id"] for g in g_rows],
+            created_by=str(r["created_by"] or "human") if "created_by" in r.keys() else "human",
+            run_id=str(r["run_id"] or "") if "run_id" in r.keys() else "",
         )
 
     def list_papers(
@@ -301,6 +310,8 @@ class Repository:
         page_count: int,
         parsed_markdown: str,
         is_indexed: bool = False,
+        created_by: str = "human",
+        run_id: str = "",
     ) -> PaperOut:
         pid = paper_id or str(uuid.uuid4())
         with self.db.connection() as conn:
@@ -309,8 +320,8 @@ class Repository:
                 INSERT INTO papers (
                     id, project_id, title, authors_json, year, doi, arxiv_id, venue, abstract,
                     csl_json, file_path, status, short_summary, quick_notes, tags_json,
-                    page_count, parsed_markdown, is_indexed
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unread', ?, '', '[]', ?, ?, ?)
+                    page_count, parsed_markdown, is_indexed, created_by, run_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unread', ?, '', '[]', ?, ?, ?, ?, ?)
                 """,
                 (
                     pid,
@@ -328,6 +339,8 @@ class Repository:
                     page_count,
                     parsed_markdown,
                     int(is_indexed),
+                    created_by,
+                    run_id,
                 ),
             )
         paper = self.get_paper(pid)
@@ -505,6 +518,23 @@ class Repository:
             )
 
     # ---------- Living Paper Blocks ----------
+    @staticmethod
+    def _row_to_living_block(r: Any) -> LivingBlockOut:
+        keys = r.keys()
+        return LivingBlockOut(
+            id=r["id"],
+            paper_id=r["paper_id"],
+            section_id=r["section_id"] or "",
+            order_index=int(r["order_index"]),
+            block_type=r["block_type"],
+            language=r["language"] or "en",
+            content=_loads(r["content_json"], {}),
+            updated_at=str(r["updated_at"] or ""),
+            created_by=str(r["created_by"] or "human") if "created_by" in keys else "human",
+            run_id=str(r["run_id"] or "") if "run_id" in keys else "",
+            review_status=str(r["review_status"] or "accepted") if "review_status" in keys else "accepted",
+        )
+
     def list_living_blocks(self, paper_id: str, language: str | None = None) -> list[LivingBlockOut]:
         with self.db.connection() as conn:
             if language:
@@ -521,19 +551,7 @@ class Repository:
                     "SELECT * FROM living_blocks WHERE paper_id = ? ORDER BY order_index ASC, updated_at ASC",
                     (paper_id,),
                 ).fetchall()
-            return [
-                LivingBlockOut(
-                    id=r["id"],
-                    paper_id=r["paper_id"],
-                    section_id=r["section_id"] or "",
-                    order_index=int(r["order_index"]),
-                    block_type=r["block_type"],
-                    language=r["language"] or "en",
-                    content=_loads(r["content_json"], {}),
-                    updated_at=str(r["updated_at"] or ""),
-                )
-                for r in rows
-            ]
+            return [self._row_to_living_block(r) for r in rows]
 
     def find_cached_block(
         self, paper_id: str, block_type: str, language: str, section_id: str = ""
@@ -547,18 +565,7 @@ class Repository:
                 """,
                 (paper_id, block_type, language, section_id),
             ).fetchone()
-            if not r:
-                return None
-            return LivingBlockOut(
-                id=r["id"],
-                paper_id=r["paper_id"],
-                section_id=r["section_id"] or "",
-                order_index=int(r["order_index"]),
-                block_type=r["block_type"],
-                language=r["language"] or "en",
-                content=_loads(r["content_json"], {}),
-                updated_at=str(r["updated_at"] or ""),
-            )
+            return self._row_to_living_block(r) if r else None
 
     def create_living_block(self, paper_id: str, data: LivingBlockCreate) -> LivingBlockOut:
         bid = str(uuid.uuid4())
@@ -572,8 +579,10 @@ class Repository:
                 order_index = int(mx) + 1
             conn.execute(
                 """
-                INSERT INTO living_blocks (id, paper_id, section_id, order_index, block_type, language, content_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO living_blocks (
+                    id, paper_id, section_id, order_index, block_type, language, content_json,
+                    created_by, run_id, review_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     bid,
@@ -583,19 +592,13 @@ class Repository:
                     data.block_type,
                     data.language,
                     json.dumps(data.content),
+                    data.created_by,
+                    data.run_id,
+                    data.review_status,
                 ),
             )
             r = conn.execute("SELECT * FROM living_blocks WHERE id = ?", (bid,)).fetchone()
-            return LivingBlockOut(
-                id=r["id"],
-                paper_id=r["paper_id"],
-                section_id=r["section_id"] or "",
-                order_index=int(r["order_index"]),
-                block_type=r["block_type"],
-                language=r["language"] or "en",
-                content=_loads(r["content_json"], {}),
-                updated_at=str(r["updated_at"] or ""),
-            )
+            return self._row_to_living_block(r)
 
     def upsert_cached_block(
         self,
@@ -630,25 +633,21 @@ class Repository:
             section_id = data.section_id if data.section_id is not None else r["section_id"]
             order_index = data.order_index if data.order_index is not None else int(r["order_index"])
             content_json = json.dumps(data.content) if data.content is not None else r["content_json"]
+            review_status = (
+                data.review_status
+                if data.review_status is not None
+                else (r["review_status"] if "review_status" in r.keys() else "accepted")
+            )
             conn.execute(
                 """
                 UPDATE living_blocks
-                SET section_id = ?, order_index = ?, content_json = ?, updated_at = CURRENT_TIMESTAMP
+                SET section_id = ?, order_index = ?, content_json = ?, review_status = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (section_id, order_index, content_json, block_id),
+                (section_id, order_index, content_json, review_status, block_id),
             )
             r2 = conn.execute("SELECT * FROM living_blocks WHERE id = ?", (block_id,)).fetchone()
-            return LivingBlockOut(
-                id=r2["id"],
-                paper_id=r2["paper_id"],
-                section_id=r2["section_id"] or "",
-                order_index=int(r2["order_index"]),
-                block_type=r2["block_type"],
-                language=r2["language"] or "en",
-                content=_loads(r2["content_json"], {}),
-                updated_at=str(r2["updated_at"] or ""),
-            )
+            return self._row_to_living_block(r2)
 
     def delete_blocks_by_type(self, paper_id: str, block_types: tuple[str, ...]) -> None:
         placeholders = ",".join("?" for _ in block_types)
@@ -670,6 +669,7 @@ class Repository:
     # ---------- Studio Artifacts ----------
     @staticmethod
     def _row_to_artifact(r: Any) -> StudioArtifactOut:
+        keys = r.keys()
         return StudioArtifactOut(
             id=r["id"],
             paper_id=r["paper_id"],
@@ -686,6 +686,9 @@ class Repository:
             pinned_block_id=r["pinned_block_id"] or "",
             created_at=str(r["created_at"] or ""),
             updated_at=str(r["updated_at"] or ""),
+            created_by=str(r["created_by"] or "human") if "created_by" in keys else "human",
+            run_id=str(r["run_id"] or "") if "run_id" in keys else "",
+            review_status=str(r["review_status"] or "accepted") if "review_status" in keys else "accepted",
         )
 
     @staticmethod
@@ -737,6 +740,9 @@ class Repository:
         scope_ref: str = "",
         language: str = "en",
         instruction: str = "",
+        created_by: str = "human",
+        run_id: str = "",
+        review_status: str = "accepted",
     ) -> StudioArtifactOut:
         aid = str(uuid.uuid4())
         versions = [self._version(1, instruction or prompt, data)]
@@ -745,8 +751,9 @@ class Repository:
                 """
                 INSERT INTO studio_artifacts (
                     id, paper_id, project_id, group_id, kind, title, prompt,
-                    scope_type, scope_ref, language, current_version, versions_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    scope_type, scope_ref, language, current_version, versions_json,
+                    created_by, run_id, review_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
                 """,
                 (
                     aid,
@@ -760,6 +767,9 @@ class Repository:
                     scope_ref,
                     language,
                     json.dumps(versions),
+                    created_by,
+                    run_id,
+                    review_status,
                 ),
             )
         artifact = self.get_artifact(aid)
@@ -1049,6 +1059,11 @@ class Repository:
             rows = conn.execute("SELECT key, value_json FROM app_settings").fetchall()
             out = {r["key"]: _loads(r["value_json"], None) for r in rows}
         out["academic_search"] = self._merge_academic_search(out.get("academic_search"))
+        agent_sec = out.get("agent_security")
+        out["agent_security"] = {
+            **DEFAULT_SETTINGS["agent_security"],
+            **(agent_sec if isinstance(agent_sec, dict) else {}),
+        }
         return out
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -1078,6 +1093,9 @@ class Repository:
         cache_creation_tokens: int = 0,
         cache_read_tokens: int = 0,
         estimated_cost_usd: float = 0.0,
+        actor_type: str = "human",
+        actor_name: str = "",
+        run_id: str = "",
     ) -> str:
         usage_id = str(uuid.uuid4())
         with self.db.connection() as conn:
@@ -1085,8 +1103,9 @@ class Repository:
                 """
                 INSERT INTO llm_usage (
                     id, paper_id, operation, provider, model, profile, input_tokens,
-                    output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    output_tokens, cache_creation_tokens, cache_read_tokens, estimated_cost_usd,
+                    actor_type, actor_name, run_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     usage_id,
@@ -1100,9 +1119,32 @@ class Repository:
                     cache_creation_tokens,
                     cache_read_tokens,
                     estimated_cost_usd,
+                    actor_type or "human",
+                    actor_name or "",
+                    run_id or "",
                 ),
             )
         return usage_id
+
+    def get_agent_daily_spend(self, actor_name: str | None = None) -> float:
+        query = (
+            "SELECT COALESCE(SUM(estimated_cost_usd), 0.0) FROM llm_usage "
+            "WHERE actor_type = 'agent' AND created_at >= datetime('now', '-24 hours')"
+        )
+        params: list[Any] = []
+        if actor_name:
+            query += " AND actor_name = ?"
+            params.append(actor_name)
+        with self.db.connection() as conn:
+            return float(conn.execute(query, params).fetchone()[0] or 0.0)
+
+    def get_run_spend(self, run_id: str) -> float:
+        with self.db.connection() as conn:
+            val = conn.execute(
+                "SELECT COALESCE(SUM(estimated_cost_usd), 0.0) FROM llm_usage WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()[0]
+        return float(val or 0.0)
 
     # ---------- Provider rate limits ----------
     def upsert_provider_rate_limits(
@@ -1132,7 +1174,11 @@ class Repository:
         }
 
     def get_usage_summary(
-        self, paper_id: str | None = None, days: int = 30, hours: int | None = None
+        self,
+        paper_id: str | None = None,
+        days: int = 30,
+        hours: int | None = None,
+        actor_type: str | None = None,
     ) -> dict[str, Any]:
         """``hours`` narrows the selected window; the rolling windows are always reported."""
         where = "WHERE created_at >= datetime('now', ?)"
@@ -1144,6 +1190,11 @@ class Repository:
             paper_params = [paper_id]
             where += paper_filter
             params += paper_params
+        if actor_type:
+            where += " AND actor_type = ?"
+            params.append(actor_type)
+            paper_filter += " AND actor_type = ?"
+            paper_params.append(actor_type)
         sums = """
             COUNT(*) AS calls,
             COALESCE(SUM(input_tokens), 0) AS input_tokens,
@@ -1174,6 +1225,11 @@ class Repository:
             models = conn.execute(
                 f"SELECT provider, model, {sums} FROM llm_usage {where} GROUP BY provider, model "
                 "ORDER BY estimated_cost_usd DESC, calls DESC",
+                params,
+            ).fetchall()
+            actors = conn.execute(
+                f"SELECT COALESCE(NULLIF(actor_type, ''), 'human') AS actor_type, {sums} "
+                f"FROM llm_usage {where} GROUP BY actor_type ORDER BY estimated_cost_usd DESC, calls DESC",
                 params,
             ).fetchall()
             recent = conn.execute(
@@ -1247,6 +1303,9 @@ class Repository:
             "by_model": [
                 pick(r, "provider", "model", *tokens, "estimated_cost_usd") for r in models
             ],
+            "by_actor": [
+                pick(r, "actor_type", *tokens, "estimated_cost_usd") for r in actors
+            ],
             "recent": [{**dict(r), "created_at": str(r["created_at"] or "")} for r in recent],
             "by_provider": by_provider,
             "rate_limits": rate_limits,
@@ -1299,3 +1358,551 @@ class Repository:
     def clear_discover_cache(self) -> int:
         with self.db.connection() as conn:
             return conn.execute("DELETE FROM discover_cache").rowcount
+
+    # ---------- Agent Tokens ----------
+    @staticmethod
+    def _row_to_token(r: Any) -> AgentTokenOut:
+        return AgentTokenOut(
+            id=r["id"],
+            name=r["name"],
+            token_prefix=r["token_prefix"],
+            scopes=_loads(r["scopes_json"], []),
+            daily_budget_usd=float(r["daily_budget_usd"] if r["daily_budget_usd"] is not None else 2.0),
+            created_at=str(r["created_at"] or ""),
+            last_used_at=str(r["last_used_at"] or ""),
+            revoked_at=str(r["revoked_at"] or ""),
+        )
+
+    def create_agent_token(
+        self,
+        *,
+        name: str,
+        token_prefix: str,
+        token_hash: str,
+        scopes: list[str],
+        daily_budget_usd: float = 2.0,
+    ) -> AgentTokenOut:
+        tid = str(uuid.uuid4())
+        with self.db.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_tokens (id, name, token_prefix, token_hash, scopes_json, daily_budget_usd)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (tid, name.strip(), token_prefix, token_hash, json.dumps(scopes), float(daily_budget_usd)),
+            )
+            r = conn.execute("SELECT * FROM agent_tokens WHERE id = ?", (tid,)).fetchone()
+            return self._row_to_token(r)
+
+    def list_agent_tokens(self) -> list[AgentTokenOut]:
+        with self.db.connection() as conn:
+            rows = conn.execute("SELECT * FROM agent_tokens ORDER BY created_at DESC").fetchall()
+            return [self._row_to_token(r) for r in rows]
+
+    def find_agent_token_by_hash(self, token_hash: str) -> AgentTokenOut | None:
+        with self.db.connection() as conn:
+            r = conn.execute(
+                "SELECT * FROM agent_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+                (token_hash,),
+            ).fetchone()
+            return self._row_to_token(r) if r else None
+
+    def touch_agent_token(self, token_id: str) -> None:
+        with self.db.connection() as conn:
+            conn.execute(
+                "UPDATE agent_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (token_id,),
+            )
+
+    def revoke_agent_token(self, token_id: str) -> bool:
+        with self.db.connection() as conn:
+            cur = conn.execute(
+                "UPDATE agent_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL",
+                (token_id,),
+            )
+            return cur.rowcount > 0
+
+    # ---------- Agent Audit & Provenance Reviews ----------
+    def record_agent_audit(
+        self,
+        *,
+        actor_type: str,
+        actor_name: str,
+        action: str,
+        target_type: str,
+        target_id: str = "",
+        run_id: str = "",
+        summary: str = "",
+        payload: dict[str, Any] | None = None,
+    ) -> AgentAuditOut:
+        aid = str(uuid.uuid4())
+        with self.db.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_audit_log (
+                    id, actor_type, actor_name, run_id, action, target_type, target_id, summary, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    aid,
+                    actor_type,
+                    actor_name,
+                    run_id,
+                    action,
+                    target_type,
+                    target_id,
+                    summary[:500],
+                    json.dumps(payload or {}, ensure_ascii=False),
+                ),
+            )
+            r = conn.execute("SELECT * FROM agent_audit_log WHERE id = ?", (aid,)).fetchone()
+            return AgentAuditOut(
+                id=r["id"],
+                actor_type=r["actor_type"],
+                actor_name=r["actor_name"],
+                run_id=r["run_id"] or "",
+                action=r["action"],
+                target_type=r["target_type"],
+                target_id=r["target_id"] or "",
+                summary=r["summary"] or "",
+                payload=_loads(r["payload_json"], {}),
+                created_at=str(r["created_at"] or ""),
+            )
+
+    def list_agent_audit(
+        self,
+        *,
+        limit: int = 100,
+        actor_name: str | None = None,
+        run_id: str | None = None,
+    ) -> list[AgentAuditOut]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if actor_name:
+            clauses.append("actor_name = ?")
+            params.append(actor_name)
+        if run_id:
+            clauses.append("run_id = ?")
+            params.append(run_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(int(limit), 500)))
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM agent_audit_log {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                params,
+            ).fetchall()
+            return [
+                AgentAuditOut(
+                    id=r["id"],
+                    actor_type=r["actor_type"],
+                    actor_name=r["actor_name"],
+                    run_id=r["run_id"] or "",
+                    action=r["action"],
+                    target_type=r["target_type"],
+                    target_id=r["target_id"] or "",
+                    summary=r["summary"] or "",
+                    payload=_loads(r["payload_json"], {}),
+                    created_at=str(r["created_at"] or ""),
+                )
+                for r in rows
+            ]
+
+    def list_pending_agent_reviews(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        with self.db.connection() as conn:
+            block_rows = conn.execute(
+                """
+                SELECT lb.*, p.title AS paper_title
+                FROM living_blocks lb
+                LEFT JOIN papers p ON p.id = lb.paper_id
+                WHERE lb.review_status = 'pending'
+                ORDER BY lb.updated_at DESC
+                """
+            ).fetchall()
+            for r in block_rows:
+                content = _loads(r["content_json"], {})
+                items.append(
+                    {
+                        "target_type": "living_block",
+                        "target_id": r["id"],
+                        "paper_id": r["paper_id"],
+                        "paper_title": r["paper_title"] or "",
+                        "kind": r["block_type"],
+                        "title": str(
+                            content.get("question")
+                            or content.get("title")
+                            or r["block_type"]
+                        ),
+                        "preview": str(
+                            content.get("answer") or content.get("markdown") or ""
+                        )[:300],
+                        "created_by": r["created_by"] or "agent",
+                        "run_id": r["run_id"] or "",
+                        "created_at": str(r["updated_at"] or ""),
+                    }
+                )
+            art_rows = conn.execute(
+                """
+                SELECT sa.*, p.title AS paper_title
+                FROM studio_artifacts sa
+                LEFT JOIN papers p ON p.id = sa.paper_id
+                WHERE sa.review_status = 'pending'
+                ORDER BY sa.updated_at DESC
+                """
+            ).fetchall()
+            for r in art_rows:
+                items.append(
+                    {
+                        "target_type": "studio_artifact",
+                        "target_id": r["id"],
+                        "paper_id": r["paper_id"] or "",
+                        "paper_title": r["paper_title"] or "",
+                        "kind": r["kind"],
+                        "title": r["title"],
+                        "preview": (r["prompt"] or "")[:300],
+                        "created_by": r["created_by"] or "agent",
+                        "run_id": r["run_id"] or "",
+                        "created_at": str(r["updated_at"] or ""),
+                    }
+                )
+        items.sort(key=lambda x: x["created_at"], reverse=True)
+        return items
+
+    def review_living_block(self, block_id: str, decision: str) -> dict[str, Any] | None:
+        if decision == "reject":
+            deleted = self.delete_living_block(block_id)
+            return {"target_type": "living_block", "target_id": block_id, "decision": "rejected", "deleted": deleted} if deleted else None
+        updated = self.update_living_block(block_id, LivingBlockUpdate(review_status="accepted"))
+        return {"target_type": "living_block", "target_id": block_id, "decision": "accepted", "block": updated.model_dump()} if updated else None
+
+    def review_studio_artifact(self, artifact_id: str, decision: str) -> dict[str, Any] | None:
+        if decision == "reject":
+            deleted = self.delete_artifact(artifact_id)
+            return {"target_type": "studio_artifact", "target_id": artifact_id, "decision": "rejected", "deleted": deleted} if deleted else None
+        with self.db.connection() as conn:
+            cur = conn.execute(
+                "UPDATE studio_artifacts SET review_status = 'accepted', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (artifact_id,),
+            )
+            if cur.rowcount == 0:
+                return None
+        art = self.get_artifact(artifact_id)
+        return {"target_type": "studio_artifact", "target_id": artifact_id, "decision": "accepted", "artifact": art.model_dump()} if art else None
+
+    # ---------- Agent Runs & Events ----------
+    @staticmethod
+    def _row_to_run(r: Any) -> AgentRunOut:
+        return AgentRunOut(
+            id=r["id"],
+            kind=r["kind"],
+            goal=r["goal"],
+            project_id=r["project_id"] or "",
+            paper_id=r["paper_id"] or "",
+            actor_name=r["actor_name"] or "folia-agent",
+            status=r["status"] or "queued",
+            requires_approval=bool(r["requires_approval"]),
+            approval_prompt=r["approval_prompt"] or "",
+            budget_usd_limit=float(r["budget_usd_limit"] if r["budget_usd_limit"] is not None else 1.0),
+            budget_usd_spent=float(r["budget_usd_spent"] or 0.0),
+            params=_loads(r["params_json"], {}),
+            checkpoint=_loads(r["checkpoint_json"], {}),
+            result=_loads(r["result_json"], {}),
+            error_message=r["error_message"] or "",
+            created_at=str(r["created_at"] or ""),
+            started_at=str(r["started_at"] or ""),
+            finished_at=str(r["finished_at"] or ""),
+            updated_at=str(r["updated_at"] or ""),
+        )
+
+    def create_agent_run(
+        self,
+        *,
+        kind: str,
+        goal: str,
+        project_id: str = "",
+        paper_id: str = "",
+        actor_name: str = "folia-agent",
+        requires_approval: bool = False,
+        budget_usd_limit: float = 1.0,
+        params: dict[str, Any] | None = None,
+    ) -> AgentRunOut:
+        rid = str(uuid.uuid4())
+        with self.db.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_runs (
+                    id, kind, goal, project_id, paper_id, actor_name, status,
+                    requires_approval, budget_usd_limit, params_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+                """,
+                (
+                    rid,
+                    kind,
+                    goal,
+                    project_id,
+                    paper_id,
+                    actor_name,
+                    int(requires_approval),
+                    float(budget_usd_limit),
+                    json.dumps(params or {}, ensure_ascii=False),
+                ),
+            )
+            r = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (rid,)).fetchone()
+            return self._row_to_run(r)
+
+    def get_agent_run(self, run_id: str) -> AgentRunOut | None:
+        with self.db.connection() as conn:
+            r = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+            return self._row_to_run(r) if r else None
+
+    def list_agent_runs(
+        self, *, status: str | None = None, limit: int = 50
+    ) -> list[AgentRunOut]:
+        with self.db.connection() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM agent_runs WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                    (status, max(1, min(int(limit), 200))),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                    (max(1, min(int(limit), 200)),),
+                ).fetchall()
+            return [self._row_to_run(r) for r in rows]
+
+    def update_agent_run(
+        self,
+        run_id: str,
+        *,
+        status: str | None = None,
+        approval_prompt: str | None = None,
+        budget_usd_spent: float | None = None,
+        checkpoint: dict[str, Any] | None = None,
+        result: dict[str, Any] | None = None,
+        error_message: str | None = None,
+        mark_started: bool = False,
+        mark_finished: bool = False,
+    ) -> AgentRunOut | None:
+        sets: list[str] = ["updated_at = CURRENT_TIMESTAMP"]
+        params: list[Any] = []
+        if status is not None:
+            sets.append("status = ?")
+            params.append(status)
+        if approval_prompt is not None:
+            sets.append("approval_prompt = ?")
+            params.append(approval_prompt)
+        if budget_usd_spent is not None:
+            sets.append("budget_usd_spent = ?")
+            params.append(float(budget_usd_spent))
+        if checkpoint is not None:
+            sets.append("checkpoint_json = ?")
+            params.append(json.dumps(checkpoint, ensure_ascii=False))
+        if result is not None:
+            sets.append("result_json = ?")
+            params.append(json.dumps(result, ensure_ascii=False))
+        if error_message is not None:
+            sets.append("error_message = ?")
+            params.append(error_message[:1000])
+        if mark_started:
+            sets.append("started_at = COALESCE(started_at, CURRENT_TIMESTAMP)")
+        if mark_finished:
+            sets.append("finished_at = CURRENT_TIMESTAMP")
+        params.append(run_id)
+        with self.db.connection() as conn:
+            conn.execute(f"UPDATE agent_runs SET {', '.join(sets)} WHERE id = ?", params)
+            r = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+            return self._row_to_run(r) if r else None
+
+    def append_agent_event(
+        self,
+        run_id: str,
+        event_type: str,
+        message: str = "",
+        data: dict[str, Any] | None = None,
+    ) -> AgentEventOut:
+        eid = str(uuid.uuid4())
+        with self.db.connection() as conn:
+            seq = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(seq), 0) FROM agent_events WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()[0]
+            ) + 1
+            conn.execute(
+                """
+                INSERT INTO agent_events (id, run_id, seq, event_type, message, data_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (eid, run_id, seq, event_type, message[:1000], json.dumps(data or {}, ensure_ascii=False)),
+            )
+            r = conn.execute("SELECT * FROM agent_events WHERE id = ?", (eid,)).fetchone()
+            return AgentEventOut(
+                id=r["id"],
+                run_id=r["run_id"],
+                seq=int(r["seq"]),
+                event_type=r["event_type"],
+                message=r["message"] or "",
+                data=_loads(r["data_json"], {}),
+                created_at=str(r["created_at"] or ""),
+            )
+
+    def list_agent_events(self, run_id: str, after_seq: int = 0) -> list[AgentEventOut]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_events WHERE run_id = ? AND seq > ? ORDER BY seq ASC",
+                (run_id, int(after_seq)),
+            ).fetchall()
+            return [
+                AgentEventOut(
+                    id=r["id"],
+                    run_id=r["run_id"],
+                    seq=int(r["seq"]),
+                    event_type=r["event_type"],
+                    message=r["message"] or "",
+                    data=_loads(r["data_json"], {}),
+                    created_at=str(r["created_at"] or ""),
+                )
+                for r in rows
+            ]
+
+    def recover_interrupted_runs(self) -> int:
+        with self.db.connection() as conn:
+            cur = conn.execute(
+                """
+                UPDATE agent_runs
+                SET status = 'failed',
+                    error_message = 'Interrupted by server restart',
+                    finished_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'running'
+                """
+            )
+            return cur.rowcount
+
+    # ---------- Literature Watchers ----------
+    @staticmethod
+    def _row_to_watcher(r: Any) -> LiteratureWatcherOut:
+        return LiteratureWatcherOut(
+            id=r["id"],
+            project_id=r["project_id"],
+            name=r["name"],
+            query=r["query"],
+            sources=_loads(r["sources_json"], ["openalex", "semantic_scholar", "arxiv"]),
+            seed_paper_id=r["seed_paper_id"] or "",
+            interval_hours=int(r["interval_hours"] or 168),
+            enabled=bool(r["enabled"]),
+            auto_import=bool(r["auto_import"]),
+            last_run_at=str(r["last_run_at"] or ""),
+            last_result=_loads(r["last_result_json"], {}),
+            created_at=str(r["created_at"] or ""),
+        )
+
+    def create_watcher(self, data: LiteratureWatcherCreate) -> LiteratureWatcherOut:
+        wid = str(uuid.uuid4())
+        with self.db.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO literature_watchers (
+                    id, project_id, name, query, sources_json, seed_paper_id,
+                    interval_hours, enabled, auto_import
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    wid,
+                    data.project_id,
+                    data.name.strip(),
+                    data.query.strip(),
+                    json.dumps(data.sources),
+                    data.seed_paper_id,
+                    int(data.interval_hours),
+                    int(data.enabled),
+                    int(data.auto_import),
+                ),
+            )
+            r = conn.execute("SELECT * FROM literature_watchers WHERE id = ?", (wid,)).fetchone()
+            return self._row_to_watcher(r)
+
+    def get_watcher(self, watcher_id: str) -> LiteratureWatcherOut | None:
+        with self.db.connection() as conn:
+            r = conn.execute("SELECT * FROM literature_watchers WHERE id = ?", (watcher_id,)).fetchone()
+            return self._row_to_watcher(r) if r else None
+
+    def list_watchers(self, project_id: str | None = None) -> list[LiteratureWatcherOut]:
+        with self.db.connection() as conn:
+            if project_id:
+                rows = conn.execute(
+                    "SELECT * FROM literature_watchers WHERE project_id = ? ORDER BY created_at DESC",
+                    (project_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM literature_watchers ORDER BY created_at DESC"
+                ).fetchall()
+            return [self._row_to_watcher(r) for r in rows]
+
+    def update_watcher(
+        self,
+        watcher_id: str,
+        data: LiteratureWatcherUpdate | None = None,
+        *,
+        last_result: dict[str, Any] | None = None,
+        mark_run: bool = False,
+    ) -> LiteratureWatcherOut | None:
+        existing = self.get_watcher(watcher_id)
+        if not existing:
+            return None
+        sets: list[str] = []
+        params: list[Any] = []
+        if data is not None:
+            if data.name is not None:
+                sets.append("name = ?")
+                params.append(data.name.strip())
+            if data.query is not None:
+                sets.append("query = ?")
+                params.append(data.query.strip())
+            if data.sources is not None:
+                sets.append("sources_json = ?")
+                params.append(json.dumps(data.sources))
+            if data.seed_paper_id is not None:
+                sets.append("seed_paper_id = ?")
+                params.append(data.seed_paper_id)
+            if data.interval_hours is not None:
+                sets.append("interval_hours = ?")
+                params.append(int(data.interval_hours))
+            if data.enabled is not None:
+                sets.append("enabled = ?")
+                params.append(int(data.enabled))
+            if data.auto_import is not None:
+                sets.append("auto_import = ?")
+                params.append(int(data.auto_import))
+        if last_result is not None:
+            sets.append("last_result_json = ?")
+            params.append(json.dumps(last_result, ensure_ascii=False))
+        if mark_run:
+            sets.append("last_run_at = CURRENT_TIMESTAMP")
+        if sets:
+            params.append(watcher_id)
+            with self.db.connection() as conn:
+                conn.execute(f"UPDATE literature_watchers SET {', '.join(sets)} WHERE id = ?", params)
+        return self.get_watcher(watcher_id)
+
+    def delete_watcher(self, watcher_id: str) -> bool:
+        with self.db.connection() as conn:
+            cur = conn.execute("DELETE FROM literature_watchers WHERE id = ?", (watcher_id,))
+            return cur.rowcount > 0
+
+    def list_due_watchers(self) -> list[LiteratureWatcherOut]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM literature_watchers
+                WHERE enabled = 1
+                  AND (
+                    last_run_at IS NULL
+                    OR datetime(last_run_at, '+' || interval_hours || ' hours') <= datetime('now')
+                  )
+                ORDER BY last_run_at ASC
+                """
+            ).fetchall()
+            return [self._row_to_watcher(r) for r in rows]
