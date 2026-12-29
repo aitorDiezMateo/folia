@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node / Frontend
+node_modules/
+dist/
+*.local
+
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+
+# Local Folia workspace data
+.folia/
+data/
+SAMPLE_PAPERS/
+*.db
+*.db-shm
+*.db-wal
