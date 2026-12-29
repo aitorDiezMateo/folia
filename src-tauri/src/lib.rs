@@ -32,7 +32,8 @@ pub fn run() {
             if std::env::var("FOLIA_EXTERNAL_BACKEND").is_err() {
                 if let Some(child) = spawn_python_sidecar() {
                     let state = app.state::<SidecarState>();
-                    if let Ok(mut guard) = state.0.lock() {
+                    let lock_result = state.0.lock();
+                    if let Ok(mut guard) = lock_result {
                         *guard = Some(child);
                     }
                 }
@@ -42,7 +43,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<SidecarState>();
-                if let Ok(mut guard) = state.0.lock() {
+                let lock_result = state.0.lock();
+                if let Ok(mut guard) = lock_result {
                     if let Some(mut child) = guard.take() {
                         let _ = child.kill();
                     }
