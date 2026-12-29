@@ -48,6 +48,8 @@ export interface Paper {
   is_indexed: boolean;
   created_at: string;
   group_ids: string[];
+  created_by?: string;
+  run_id?: string;
 }
 
 export interface PaperSection {
@@ -71,14 +73,9 @@ export interface LivingBlock {
   language: string;
   content: Record<string, any>;
   updated_at: string;
-}
-
-export interface NormalizedRect {
-  /** All values are fractions (0..1) of the page box. */
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+  created_by?: string;
+  run_id?: string;
+  review_status?: 'accepted' | 'pending' | 'rejected';
 }
 
 export interface NormalizedRect {
@@ -317,7 +314,7 @@ export interface CustomLabData {
   suggested_refinements?: string[];
 }
 
-export type StudioArtifactKind = StudioTab | 'custom_lab';
+export type StudioArtifactKind = StudioTab | 'custom_lab' | 'algorithm_spec';
 export type StudioArtifactScope = 'paper' | 'section' | 'figure' | 'crop' | 'project' | 'group' | 'topic_group';
 
 export interface StudioArtifactVersion {
@@ -509,6 +506,13 @@ export interface UsageSummary {
   recent: UsageRecentItem[];
   /** The fields below are missing when the sidecar is older than the UI. */
   by_provider?: UsageByProvider[];
+  by_actor?: Array<{
+    actor_type: string;
+    calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+  }>;
   rate_limits?: Record<string, ProviderRateLimits>;
   /** Last 30 days, whatever window was asked for. */
   month_cost_usd?: number;
@@ -685,4 +689,128 @@ export interface DiscoverSeed {
   arxiv_id?: string;
   relation: DiscoverGraphRelation;
   token: number;
+}
+
+// ---------- Agent Infrastructure ----------
+export type AgentScope = 'read' | 'discover' | 'write' | 'spend_llm';
+export type AgentRunStatus =
+  | 'queued'
+  | 'running'
+  | 'paused_for_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+export type AgentRunKind =
+  | 'literature_survey'
+  | 'batch_ingest'
+  | 'paper_deep_analysis'
+  | 'sota_synthesis'
+  | 'claim_verification'
+  | 'watcher_sweep'
+  | 'algorithm_spec';
+
+export interface AgentToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: AgentScope[];
+  daily_budget_usd: number;
+  created_at: string;
+  last_used_at: string;
+  revoked_at: string;
+}
+
+export interface AgentTokenCreated extends AgentToken {
+  token: string;
+}
+
+export interface AgentAuditEntry {
+  id: string;
+  actor_type: string;
+  actor_name: string;
+  run_id: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  summary: string;
+  payload: Record<string, any>;
+  created_at: string;
+}
+
+export interface PendingReviewItem {
+  target_type: 'living_block' | 'studio_artifact';
+  target_id: string;
+  paper_id: string;
+  paper_title: string;
+  kind: string;
+  title: string;
+  preview: string;
+  created_by: string;
+  run_id: string;
+  created_at: string;
+}
+
+export interface AgentRun {
+  id: string;
+  kind: AgentRunKind;
+  goal: string;
+  project_id: string;
+  paper_id: string;
+  actor_name: string;
+  status: AgentRunStatus;
+  requires_approval: boolean;
+  approval_prompt: string;
+  budget_usd_limit: number;
+  budget_usd_spent: number;
+  params: Record<string, any>;
+  checkpoint: Record<string, any>;
+  result: Record<string, any>;
+  error_message: string;
+  created_at: string;
+  started_at: string;
+  finished_at: string;
+  updated_at: string;
+}
+
+export interface AgentEvent {
+  id: string;
+  run_id: string;
+  seq: number;
+  event_type: string;
+  message: string;
+  data: Record<string, any>;
+  created_at: string;
+}
+
+export interface LiteratureWatcher {
+  id: string;
+  project_id: string;
+  name: string;
+  query: string;
+  sources: string[];
+  seed_paper_id: string;
+  interval_hours: number;
+  enabled: boolean;
+  auto_import: boolean;
+  last_run_at: string;
+  last_result: Record<string, any>;
+  created_at: string;
+}
+
+export interface AlgorithmSpecData {
+  algorithm_name: string;
+  summary: string;
+  problem_formulation: string;
+  inputs: string[];
+  outputs: string[];
+  equations: Array<{ latex: string; meaning: string; section_key?: string; page?: number | null }>;
+  pseudocode_steps: Array<{ step: number; title: string; detail: string; equation_ref?: string }>;
+  hyperparameters: Array<{ name: string; value: string; range?: string; source_note?: string }>;
+  datasets: Array<{ name: string; split?: string; metrics?: string[] }>;
+  baselines: Array<{ name: string; reported_result: string }>;
+  python_skeleton: string;
+  validation_tests: string[];
+  citations: Array<{ section_key?: string; page?: number | null; note: string }>;
+  generated_by: string;
+  artifact_id?: string;
 }

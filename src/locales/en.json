@@ -2,6 +2,7 @@
   "app": {
     "library": "Library",
     "discover": "Discover",
+    "agents": "Agents",
     "settings": "Settings",
     "commandPalette": "Search and commands",
     "backendOffline": "Folia can't reach its local service. Start it with: npm run backend",
@@ -715,9 +716,16 @@
       "resetsAt": "resets {{time}}",
       "updatedAgo": "Updated {{time}}",
       "noLimitsYet": "This provider has not reported any limits yet.",
-      "subscriptionLimitsNote": "Limits come from live API headers and usage covers what runs through Folia. Claude.ai, ChatGPT and Gemini web subscriptions do not share their usage with other apps."
+      "subscriptionLimitsNote": "Limits come from live API headers and usage covers what runs through Folia. Claude.ai, ChatGPT and Gemini web subscriptions do not share their usage with other apps.",
+      "byActor": "By actor",
+      "actor": "Actor",
+      "actors": {
+        "human": "Human",
+        "agent": "Agent"
+      }
     },
     "operations": {
+      "algorithm_spec": "Algorithm spec (Paper → Code)",
       "algorithm_trace": "Algorithm trace",
       "architecture_flow": "Architecture flow",
       "auto_group": "Auto-group topics",
@@ -762,6 +770,83 @@
     "fallbackList": "Built-in list",
     "monthlyBudget": "Monthly budget ($ USD)",
     "monthlyBudgetHint": "Folia warns you from 80% of this amount. It does not stop calls.",
-    "noBudgetLimit": "No limit"
+    "noBudgetLimit": "No limit",
+    "mcpCounts": "{{tools}} tools · {{resources}} resources · {{prompts}} prompts",
+    "agentSecurity": {
+      "title": "Agent security",
+      "requireMcpToken": "Require bearer token for Streamable HTTP (/mcp)",
+      "requireA2aToken": "Require bearer token for A2A (/a2a/tasks)"
+    },
+    "agentTokens": {
+      "title": "Scoped agent tokens",
+      "namePlaceholder": "Token label (e.g. Claude Code)",
+      "dailyBudget": "Daily USD budget cap",
+      "create": "Create token",
+      "copyOnce": "Copy this token now — it won't be shown again.",
+      "revoked": "Revoked",
+      "revoke": "Revoke"
+    }
+  },
+  "agents": {
+    "title": "Agent Hub",
+    "subtitle": "Monitor autonomous research runs, review agent contributions, and manage literature watchers.",
+    "loadFailed": "Could not load Agent Hub.",
+    "refresh": "Refresh",
+    "tabs": {
+      "runs": "Runs",
+      "reviews": "Reviews",
+      "watchers": "Watchers",
+      "audit": "Audit"
+    },
+    "runKind": "Run type",
+    "project": "Project",
+    "paper": "Paper",
+    "selectPaper": "Select a paper…",
+    "budgetCap": "Run USD budget cap",
+    "requireApproval": "Pause for approval",
+    "goalPlaceholder": "Describe the research goal or claim to investigate…",
+    "startRun": "Start run",
+    "noRuns": "No autonomous runs yet. Launch one above or trigger one via MCP, CLI, or A2A.",
+    "approve": "Approve",
+    "cancel": "Cancel",
+    "kinds": {
+      "literature_survey": "Literature survey",
+      "batch_ingest": "Batch ingest",
+      "paper_deep_analysis": "Paper deep analysis",
+      "sota_synthesis": "SOTA synthesis",
+      "algorithm_spec": "Algorithm spec (Paper → Code)",
+      "claim_verification": "Claim verification",
+      "watcher_sweep": "Watcher sweep"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "paused_for_approval": "Awaiting approval",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "noReviews": "All caught up — no agent contributions are waiting for review.",
+    "livingBlock": "Living Paper block",
+    "studioArtifact": "Studio artifact",
+    "addedBy": "Added by {{actor}}",
+    "accept": "Accept",
+    "discard": "Discard",
+    "watcherName": "Watcher name",
+    "watcherQuery": "Topic or keywords to monitor",
+    "intervalHours": "Interval (hours)",
+    "autoImport": "Auto-import",
+    "noWatchers": "No literature watchers configured yet.",
+    "everyHours": "Every {{hours}}h",
+    "lastRun": "Last run",
+    "watcherFound": "{{count}} new candidate(s) found in latest sweep.",
+    "runNow": "Run now",
+    "noAudit": "No agent actions recorded yet.",
+    "auditCols": {
+      "time": "Time",
+      "actor": "Actor",
+      "action": "Action",
+      "summary": "Summary"
+    }
   }
 }

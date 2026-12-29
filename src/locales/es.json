@@ -2,6 +2,7 @@
   "app": {
     "library": "Biblioteca",
     "discover": "Descubrir",
+    "agents": "Agentes",
     "settings": "Ajustes",
     "commandPalette": "Buscar y ejecutar comandos",
     "backendOffline": "Folia no puede conectar con su servicio local. Inícialo con: npm run backend",
@@ -722,9 +723,16 @@
       "resetsAt": "se renueva {{time}}",
       "updatedAgo": "Actualizado {{time}}",
       "noLimitsYet": "Este proveedor aún no ha comunicado ningún límite.",
-      "subscriptionLimitsNote": "Los límites vienen de las cabeceras de la API y el uso incluye lo que pasa por Folia. Las suscripciones web de Claude.ai, ChatGPT y Gemini no comparten su uso con otras aplicaciones."
+      "subscriptionLimitsNote": "Los límites vienen de las cabeceras de la API y el uso incluye lo que pasa por Folia. Las suscripciones web de Claude.ai, ChatGPT y Gemini no comparten su uso con otras aplicaciones.",
+      "byActor": "Por actor",
+      "actor": "Actor",
+      "actors": {
+        "human": "Humano",
+        "agent": "Agente"
+      }
     },
     "operations": {
+      "algorithm_spec": "Especificación de algoritmo (Paper → Código)",
       "algorithm_trace": "Traza del algoritmo",
       "architecture_flow": "Arquitectura",
       "auto_group": "Agrupar por tema",
@@ -769,6 +777,83 @@
     "fallbackList": "Lista integrada",
     "monthlyBudget": "Presupuesto mensual ($ USD)",
     "monthlyBudgetHint": "Folia te avisa a partir del 80 % de esta cantidad. No detiene las llamadas.",
-    "noBudgetLimit": "Sin límite"
+    "noBudgetLimit": "Sin límite",
+    "mcpCounts": "{{tools}} herramientas · {{resources}} recursos · {{prompts}} plantillas",
+    "agentSecurity": {
+      "title": "Seguridad de agentes",
+      "requireMcpToken": "Exigir token bearer para Streamable HTTP (/mcp)",
+      "requireA2aToken": "Exigir token bearer para A2A (/a2a/tasks)"
+    },
+    "agentTokens": {
+      "title": "Tokens de agente con permisos",
+      "namePlaceholder": "Nombre del token (ej. Claude Code)",
+      "dailyBudget": "Límite diario en USD",
+      "create": "Crear token",
+      "copyOnce": "Copia este token ahora; no volverá a mostrarse.",
+      "revoked": "Revocado",
+      "revoke": "Revocar"
+    }
+  },
+  "agents": {
+    "title": "Centro de Agentes",
+    "subtitle": "Supervisa ejecuciones autónomas, revisa contribuciones de agentes y gestiona vigilantes de literatura.",
+    "loadFailed": "No se pudo cargar el Centro de Agentes.",
+    "refresh": "Actualizar",
+    "tabs": {
+      "runs": "Ejecuciones",
+      "reviews": "Revisiones",
+      "watchers": "Vigilantes",
+      "audit": "Auditoría"
+    },
+    "runKind": "Tipo de tarea",
+    "project": "Proyecto",
+    "paper": "Artículo",
+    "selectPaper": "Selecciona un artículo…",
+    "budgetCap": "Límite USD de la ejecución",
+    "requireApproval": "Pausar para aprobación",
+    "goalPlaceholder": "Describe el objetivo de investigación o afirmación a verificar…",
+    "startRun": "Iniciar ejecución",
+    "noRuns": "Aún no hay ejecuciones autónomas. Lanza una arriba o desde MCP, CLI o A2A.",
+    "approve": "Aprobar",
+    "cancel": "Cancelar",
+    "kinds": {
+      "literature_survey": "Barrido de literatura",
+      "batch_ingest": "Ingesta en lote",
+      "paper_deep_analysis": "Análisis profundo",
+      "sota_synthesis": "Síntesis SOTA",
+      "algorithm_spec": "Especificación de algoritmo (Paper → Código)",
+      "claim_verification": "Verificación de afirmación",
+      "watcher_sweep": "Ronda de vigilante"
+    },
+    "status": {
+      "queued": "En cola",
+      "running": "Ejecutando",
+      "paused_for_approval": "Esperando aprobación",
+      "completed": "Completada",
+      "failed": "Fallida",
+      "cancelled": "Cancelada"
+    },
+    "noReviews": "Todo al día: no hay contribuciones de agentes pendientes de revisión.",
+    "livingBlock": "Bloque en Living Paper",
+    "studioArtifact": "Artefacto de Studio",
+    "addedBy": "Añadido por {{actor}}",
+    "accept": "Aceptar",
+    "discard": "Descartar",
+    "watcherName": "Nombre del vigilante",
+    "watcherQuery": "Tema o palabras clave a vigilar",
+    "intervalHours": "Intervalo (horas)",
+    "autoImport": "Autoimportar",
+    "noWatchers": "Aún no hay vigilantes de literatura configurados.",
+    "everyHours": "Cada {{hours}} h",
+    "lastRun": "Última ejecución",
+    "watcherFound": "{{count}} nuevo(s) candidato(s) en la última ronda.",
+    "runNow": "Ejecutar ahora",
+    "noAudit": "Aún no se han registrado acciones de agentes.",
+    "auditCols": {
+      "time": "Hora",
+      "actor": "Actor",
+      "action": "Acción",
+      "summary": "Resumen"
+    }
   }
 }

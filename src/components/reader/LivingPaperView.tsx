@@ -118,10 +118,43 @@ const EmbeddedBlock: React.FC<{
       setDraft(null);
     });
 
+  const isAgentPending = Boolean(block.created_by?.startsWith('agent:') && block.review_status === 'pending');
+
   return (
     <aside className={`group relative my-8 border-l-2 pl-5 ${isNote ? 'border-emerald-500' : 'border-accent'}`}>
       <div className="mb-1.5 flex min-h-7 items-start justify-between gap-3 font-sans">
-        <p className="pt-1 text-sm font-semibold leading-snug">{title || t(`reader.blockTypes.${block.block_type}`)}</p>
+        <div className="min-w-0">
+          <p className="pt-1 text-sm font-semibold leading-snug">{title || t(`reader.blockTypes.${block.block_type}`)}</p>
+          {isAgentPending && (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-3">
+              <span className="font-mono text-accent">{t('agents.addedBy', { actor: block.created_by })}</span>
+              <button
+                type="button"
+                className="text-ok hover:underline"
+                onClick={() =>
+                  void guard(async () => {
+                    await api.reviewAgentContribution('living_block', block.id, 'accept');
+                    void useFoliaStore.getState().refreshAgentBadge();
+                  })
+                }
+              >
+                {t('agents.accept')}
+              </button>
+              <button
+                type="button"
+                className="text-bad hover:underline"
+                onClick={() =>
+                  void guard(async () => {
+                    await api.reviewAgentContribution('living_block', block.id, 'reject');
+                    void useFoliaStore.getState().refreshAgentBadge();
+                  })
+                }
+              >
+                {t('agents.discard')}
+              </button>
+            </div>
+          )}
+        </div>
         {draft === null && (
           <div className="flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             {editable && (

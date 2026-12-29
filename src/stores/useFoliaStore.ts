@@ -52,9 +52,11 @@ interface FoliaState {
 
   // Reading tabs
   openTabs: string[];
-  activeTabId: string | null; // null = Library or Discover
-  homeView: 'library' | 'discover';
+  activeTabId: string | null; // null = Library, Discover, or Agents
+  homeView: 'library' | 'discover' | 'agents';
   discoverVisited: boolean;
+  agentsVisited: boolean;
+  pendingAgentReviews: number;
   discoverSeed: DiscoverSeed | null;
   viewMode: ReaderViewMode;
   studioTab: StudioTab;
@@ -119,8 +121,10 @@ interface FoliaState {
   openPaperTab: (paperId: string, initialPage?: number) => void;
   closePaperTab: (paperId: string) => void;
   setActiveTab: (paperId: string | null) => void;
-  setHomeView: (view: 'library' | 'discover') => void;
+  setHomeView: (view: 'library' | 'discover' | 'agents') => void;
   openDiscover: (seed?: Omit<DiscoverSeed, 'token'>) => void;
+  openAgents: () => void;
+  refreshAgentBadge: () => Promise<void>;
   consumeDiscoverSeed: () => void;
   setViewMode: (mode: ReaderViewMode) => void;
   openStudio: (tab: StudioTab, options?: { topic?: string; autoload?: boolean }) => void;
@@ -213,6 +217,8 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
     activeTabId: null,
     homeView: 'library',
     discoverVisited: false,
+    agentsVisited: false,
+    pendingAgentReviews: 0,
     discoverSeed: null,
     viewMode: startsComfortable ? 'split' : 'living',
     studioTab: 'architecture',
@@ -282,6 +288,7 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
         });
         if (project) await get().refreshProjectData(project.id);
         void get().refreshUsageBadge();
+        void get().refreshAgentBadge();
       } catch {
         set({ backendOnline: false });
       } finally {
@@ -535,6 +542,7 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
       set((s) => ({
         homeView: view,
         discoverVisited: s.discoverVisited || view === 'discover',
+        agentsVisited: s.agentsVisited || view === 'agents',
       })),
 
     openDiscover: (seed) =>
@@ -544,6 +552,22 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
         discoverVisited: true,
         ...(seed ? { discoverSeed: { ...seed, token: Date.now() } } : {}),
       }),
+
+    openAgents: () =>
+      set({
+        activeTabId: null,
+        homeView: 'agents',
+        agentsVisited: true,
+      }),
+
+    refreshAgentBadge: async () => {
+      try {
+        const res = await api.listPendingAgentReviews();
+        set({ pendingAgentReviews: res.count || 0 });
+      } catch {
+        // Non-fatal on older sidecars
+      }
+    },
 
     consumeDiscoverSeed: () => set({ discoverSeed: null }),
 

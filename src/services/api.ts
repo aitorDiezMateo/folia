@@ -1,4 +1,12 @@
 import type {
+  AgentAuditEntry,
+  AgentEvent,
+  AgentRun,
+  AgentRunKind,
+  AgentScope,
+  AgentToken,
+  AgentTokenCreated,
+  AlgorithmSpecData,
   AlgorithmTraceData,
   ArchitectureFlowData,
   ChatMessage,
@@ -15,6 +23,7 @@ import type {
   Highlight,
   InlineCitationCardData,
   LanguageCode,
+  LiteratureWatcher,
   LivingBlock,
   MicroSimData,
   NormalizedRect,
@@ -23,6 +32,7 @@ import type {
   PaperFigure,
   PaperReference,
   PaperSection,
+  PendingReviewItem,
   PrerequisiteGraphData,
   Project,
   ProviderModelsCatalog,
@@ -504,4 +514,91 @@ export const api = {
     return request<UsageSummary>(`/api/usage${q ? `?${q}` : ''}`);
   },
   clearUsage: () => request<{ cleared: number }>('/api/usage', { method: 'DELETE' }),
+
+  // Agent infrastructure: tokens, audit, reviews, headless runs, watchers, algorithm spec
+  listAgentTokens: () => request<AgentToken[]>('/api/agent/tokens'),
+  createAgentToken: (body: { name: string; scopes: AgentScope[]; daily_budget_usd: number }) =>
+    request<AgentTokenCreated>('/api/agent/tokens', { method: 'POST', body: JSON.stringify(body) }),
+  revokeAgentToken: (tokenId: string) =>
+    request<{ revoked: boolean }>(`/api/agent/tokens/${tokenId}`, { method: 'DELETE' }),
+
+  listAgentAudit: (limit = 100) => request<AgentAuditEntry[]>(`/api/agent/audit?limit=${limit}`),
+  listPendingAgentReviews: () =>
+    request<{ count: number; items: PendingReviewItem[] }>('/api/agent/pending-reviews'),
+  reviewAgentContribution: (
+    targetType: 'living_block' | 'studio_artifact',
+    targetId: string,
+    decision: 'accept' | 'reject'
+  ) =>
+    request<Record<string, any>>(`/api/agent/reviews/${targetType}/${targetId}`, {
+      method: 'POST',
+      body: JSON.stringify({ decision }),
+    }),
+
+  listAgentRuns: (status?: string) =>
+    request<AgentRun[]>(`/api/agent/runs${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  createAgentRun: (body: {
+    kind: AgentRunKind;
+    goal: string;
+    project_id?: string;
+    paper_id?: string;
+    requires_approval?: boolean;
+    budget_usd_limit?: number;
+    params?: Record<string, any>;
+  }) => request<AgentRun>('/api/agent/runs', { method: 'POST', body: JSON.stringify(body) }),
+  getAgentRun: (runId: string) => request<AgentRun>(`/api/agent/runs/${runId}`),
+  approveAgentRun: (runId: string) => request<AgentRun>(`/api/agent/runs/${runId}/approve`, { method: 'POST' }),
+  cancelAgentRun: (runId: string) => request<AgentRun>(`/api/agent/runs/${runId}/cancel`, { method: 'POST' }),
+  subscribeAgentRunEvents: (runId: string, onEvent: (ev: AgentEvent) => void): (() => void) => {
+    const source = new EventSource(`${API_BASE}/api/agent/runs/${runId}/events`);
+    const handle = (e: MessageEvent) => {
+      try {
+        onEvent(JSON.parse(e.data) as AgentEvent);
+      } catch {
+        // Ignore malformed events
+      }
+    };
+    const types = [
+      'queued',
+      'started',
+      'step',
+      'warning',
+      'paused_for_approval',
+      'approved',
+      'completed',
+      'failed',
+      'cancelled',
+      'budget_exceeded',
+    ];
+    types.forEach((ev) => source.addEventListener(ev, handle as EventListener));
+    source.onerror = () => source.close();
+    return () => source.close();
+  },
+
+  listWatchers: (projectId?: string | null) =>
+    request<LiteratureWatcher[]>(
+      `/api/agent/watchers${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`
+    ),
+  createWatcher: (body: {
+    project_id: string;
+    name: string;
+    query: string;
+    sources?: string[];
+    seed_paper_id?: string;
+    interval_hours?: number;
+    enabled?: boolean;
+    auto_import?: boolean;
+  }) => request<LiteratureWatcher>('/api/agent/watchers', { method: 'POST', body: JSON.stringify(body) }),
+  updateWatcher: (watcherId: string, body: Partial<LiteratureWatcher>) =>
+    request<LiteratureWatcher>(`/api/agent/watchers/${watcherId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteWatcher: (watcherId: string) =>
+    request<{ deleted: boolean }>(`/api/agent/watchers/${watcherId}`, { method: 'DELETE' }),
+  triggerWatcher: (watcherId: string) =>
+    request<AgentRun>(`/api/agent/watchers/${watcherId}/run`, { method: 'POST' }),
+
+  extractAlgorithmSpec: (paperId: string, body: { focus?: string; save_artifact?: boolean; language?: string } = {}) =>
+    request<AlgorithmSpecData>(`/api/papers/${paperId}/algorithm-spec`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };

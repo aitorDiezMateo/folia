@@ -1,5 +1,10 @@
 import { show } from '../components/copilot/stepPlayer';
-import type { AlgorithmTraceData, ReviewerAuditData, StudioArtifactKind } from '../types/folia';
+import type {
+  AlgorithmSpecData,
+  AlgorithmTraceData,
+  ReviewerAuditData,
+  StudioArtifactKind,
+} from '../types/folia';
 
 export type ExportFormat = 'html' | 'svg' | 'md' | 'json';
 
@@ -10,6 +15,7 @@ const FORMATS: Record<StudioArtifactKind, ExportFormat[]> = {
   prereq: ['svg', 'json'],
   table_chart: ['svg', 'json'],
   algorithm: ['md', 'json'],
+  algorithm_spec: ['md', 'json'],
   reviewer2: ['md', 'json'],
 };
 
@@ -357,6 +363,31 @@ function svgFrom(root: Element | null | undefined): string | null {
   return charts.length ? chartSvg(charts) : null;
 }
 
+function algorithmSpecMarkdown(title: string, data: AlgorithmSpecData): string {
+  return [
+    `# ${data.algorithm_name || title}`,
+    data.summary,
+    data.problem_formulation && `## Problem formulation\n\n${data.problem_formulation}`,
+    data.equations?.length
+      ? `## Equations\n\n${data.equations.map((e) => `- ${e.latex}${e.meaning ? ` — ${e.meaning}` : ''}`).join('\n')}`
+      : '',
+    data.hyperparameters?.length
+      ? `## Hyperparameters\n\n${[
+          row(['Parameter', 'Value', 'Note']),
+          row(['---', '---', '---']),
+          ...data.hyperparameters.map((h) => row([h.name, h.value, h.source_note || h.range || ''])),
+        ].join('\n')}`
+      : '',
+    data.python_skeleton && `## Python skeleton\n\n\`\`\`python\n${data.python_skeleton}\n\`\`\``,
+    data.validation_tests?.length
+      ? `## Validation checks\n\n${data.validation_tests.map((v) => `- ${v}`).join('\n')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+    .concat('\n');
+}
+
 /* ---------- Entry point ---------- */
 
 /** Saves a Studio visual to disk. A diagram that is not on screen falls back to its JSON. */
@@ -372,13 +403,13 @@ export function exportArtifact(options: {
   const name = slugify(title);
   if (format === 'html' && data.html_code) return download(name, standaloneHtml(title, data.html_code), 'html');
   if (format === 'md') {
-    return download(
-      name,
+    const md =
       kind === 'reviewer2'
         ? reviewMarkdown(title, data as ReviewerAuditData)
-        : algorithmMarkdown(title, data as AlgorithmTraceData),
-      'md'
-    );
+        : kind === 'algorithm_spec'
+          ? algorithmSpecMarkdown(title, data as AlgorithmSpecData)
+          : algorithmMarkdown(title, data as AlgorithmTraceData);
+    return download(name, md, 'md');
   }
   if (format === 'svg') {
     const svg = svgFrom(root);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type {
+  AlgorithmSpecData,
   AlgorithmTraceData,
   ArchitectureFlowData,
   CustomLabData,
@@ -72,6 +73,49 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
       );
     case 'algorithm':
       return <AlgorithmView data={data as AlgorithmTraceData} lang={lang} inline={inline} />;
+    case 'algorithm_spec': {
+      const spec = data as AlgorithmSpecData;
+      const md = [
+        spec.summary && `**Summary**\n\n${spec.summary}`,
+        spec.problem_formulation && `### Problem formulation\n\n${spec.problem_formulation}`,
+        spec.equations?.length
+          ? `### Key equations\n\n${spec.equations
+              .map((eq) => `- ${eq.latex}${eq.meaning ? ` — ${eq.meaning}` : ''}`)
+              .join('\n')}`
+          : '',
+        spec.hyperparameters?.length
+          ? `### Hyperparameters\n\n| Parameter | Value | Note |\n|---|---|---|\n${spec.hyperparameters
+              .map((h) => `| \`${h.name}\` | \`${h.value}\` | ${h.source_note || h.range || ''} |`)
+              .join('\n')}`
+          : '',
+        spec.pseudocode_steps?.length
+          ? `### Algorithm steps\n\n${spec.pseudocode_steps
+              .map((s) => `${s.step}. **${s.title}** — ${s.detail}`)
+              .join('\n')}`
+          : '',
+        spec.python_skeleton && `### Python skeleton\n\n\`\`\`python\n${spec.python_skeleton}\n\`\`\``,
+        spec.validation_tests?.length
+          ? `### Validation checks\n\n${spec.validation_tests.map((v) => `- ${v}`).join('\n')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const rendered = (
+        <MarkdownRenderer
+          content={md}
+          className="chat-prose max-w-[76ch]"
+          onCitationClick={onJumpToPage}
+        />
+      );
+      return inline ? (
+        rendered
+      ) : (
+        <div className="mx-auto max-w-4xl px-8 pb-16 pt-7 @4xl:px-12">
+          <h2 className="mb-4 text-lg font-semibold leading-snug">{spec.algorithm_name}</h2>
+          {rendered}
+        </div>
+      );
+    }
     case 'prereq':
       return <PrereqView data={data as PrerequisiteGraphData} paper={paper} lang={lang} inline={inline} />;
     case 'reviewer2': {

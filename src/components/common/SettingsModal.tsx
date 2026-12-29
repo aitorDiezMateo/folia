@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, Cpu, Gauge, Globe, Plug, RefreshCw, Route, SlidersHorizontal } from 'lucide-react';
+import { Check, Cpu, Gauge, Globe, Plug, RefreshCw, Route, SlidersHorizontal } from 'lucide-react';
 import { api } from '../../services/api';
 import { canWrite } from '../../services/paper';
 import { useFoliaStore } from '../../stores/useFoliaStore';
@@ -8,6 +8,7 @@ import type { LanguageCode, ProviderModelsCatalog, SettingsTab, ThemeMode, Token
 import { CatalogSource, EmbeddingModelSelect, ModelSelect } from './ModelSelect';
 import { Button, Modal, Segmented } from './ui';
 import { FIELD } from './field';
+import { McpAgentsSettings } from './McpAgentsSettings';
 import { UsagePanel } from './UsagePanel';
 
 const CLOUD_PROVIDERS = [
@@ -194,7 +195,6 @@ const SettingsPanel: React.FC = () => {
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mcpInfo, setMcpInfo] = useState<Record<string, any> | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const [catalog, setCatalog] = useState<ProviderModelsCatalog | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -308,16 +308,6 @@ const SettingsPanel: React.FC = () => {
     } catch (err: any) {
       notify(err?.message || t('app.requestFailed'), 'error');
       setSaving(false);
-    }
-  };
-
-  const copyMcp = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(mcpInfo?.config_snippet, null, 2));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      notify(t('app.copyFailed'), 'error');
     }
   };
 
@@ -705,28 +695,13 @@ const SettingsPanel: React.FC = () => {
           )}
 
           {tab === 'mcp' && (
-            <div className="space-y-4 py-2">
-              <p className="max-w-[60ch] text-[13px] leading-relaxed text-ink-2">{t('settings.mcpHint')}</p>
-              {mcpInfo && (
-                <>
-                  <ul className="space-y-1 font-mono text-xs text-ink-2">
-                    {(mcpInfo.tools || []).map((tool: string) => (
-                      <li key={tool}>{tool}</li>
-                    ))}
-                  </ul>
-                  <pre className="overflow-x-auto rounded-lg bg-rail p-4 font-mono text-xs leading-relaxed">
-                    {JSON.stringify(mcpInfo.config_snippet, null, 2)}
-                  </pre>
-                  <Button
-                    icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                    onClick={() => void copyMcp()}
-                    className="-ml-2.5"
-                  >
-                    {copied ? t('app.copied') : t('settings.copyJson')}
-                  </Button>
-                </>
-              )}
-            </div>
+            <McpAgentsSettings
+              mcpInfo={mcpInfo}
+              agentSecurity={draft.agent_security || {}}
+              onChangeSecurity={(next) =>
+                setDraft((d) => ({ ...d, agent_security: { ...d.agent_security, ...next } }))
+              }
+            />
           )}
         </div>
       </div>

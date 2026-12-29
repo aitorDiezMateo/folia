@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Check, Compass, FileDown, Leaf, Moon, Search, Settings, Sun, X } from 'lucide-react';
+import { AlertCircle, Bot, Check, Compass, FileDown, Leaf, Moon, Search, Settings, Sun, X } from 'lucide-react';
 import { CitationModal } from './components/common/CitationModal';
 import { CommandPalette } from './components/common/CommandPalette';
 import { SettingsModal } from './components/common/SettingsModal';
@@ -23,6 +23,11 @@ const MultiPaperStudioModal = lazy(() =>
 // Discover loads on first visit and stays mounted so results, filters and snowballing history persist.
 const DiscoverView = lazy(() =>
   import('./components/discover/DiscoverView').then((m) => ({ default: m.DiscoverView }))
+);
+
+// Agent Hub loads lazily so the main bundle stays compact.
+const AgentHubView = lazy(() =>
+  import('./components/agents/AgentHubView').then((m) => ({ default: m.AgentHubView }))
 );
 
 /** Tokens and cost of the last 30 days. Opens the full breakdown. */
@@ -56,10 +61,12 @@ const TabBar: React.FC = () => {
     openTabs,
     activeTabId,
     homeView,
+    pendingAgentReviews,
     allPapersById,
     setActiveTab,
     setHomeView,
     openDiscover,
+    openAgents,
     closePaperTab,
     isDark,
     setTheme,
@@ -110,6 +117,21 @@ const TabBar: React.FC = () => {
         >
           <Compass className="size-3.5" />
           {t('app.discover')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTabId === null && homeView === 'agents'}
+          onClick={() => openAgents()}
+          className={`${tabClass(activeTabId === null && homeView === 'agents')} shrink-0 gap-1.5 border-r border-line px-3.5 font-medium`}
+        >
+          <Bot className="size-3.5" />
+          {t('app.agents')}
+          {pendingAgentReviews > 0 && (
+            <span className="ml-0.5 rounded-full bg-accent-solid px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums">
+              {pendingAgentReviews}
+            </span>
+          )}
         </button>
         {openTabs.map((id) => {
           const paper = allPapersById[id];
@@ -301,9 +323,11 @@ export const App: React.FC = () => {
   const multiPaperStudioOpen = useFoliaStore((s) => s.multiPaperStudioOpen);
   const homeView = useFoliaStore((s) => s.homeView);
   const discoverVisited = useFoliaStore((s) => s.discoverVisited);
+  const agentsVisited = useFoliaStore((s) => s.agentsVisited);
   const bootstrap = useFoliaStore((s) => s.bootstrap);
   const activePaper = useFoliaStore((s) => (s.activeTabId ? s.allPapersById[s.activeTabId] : null) || null);
   const showDiscover = !activePaper && homeView === 'discover';
+  const showAgents = !activePaper && homeView === 'agents';
   const showLibrary = !activePaper && homeView === 'library';
 
   useEffect(() => {
@@ -372,6 +396,27 @@ export const App: React.FC = () => {
               }
             >
               <DiscoverView />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      )}
+      {agentsVisited && (
+        <div className={showAgents ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <ErrorBoundary
+            fallback={
+              <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-ink-2">
+                {t('agents.loadFailed')}
+              </div>
+            }
+          >
+            <Suspense
+              fallback={
+                <div className="flex min-h-0 flex-1 items-center justify-center">
+                  <Spinner className="size-5" />
+                </div>
+              }
+            >
+              <AgentHubView />
             </Suspense>
           </ErrorBoundary>
         </div>

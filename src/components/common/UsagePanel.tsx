@@ -257,6 +257,28 @@ export const UsagePanel: React.FC<{ budget: number }> = ({ budget }) => {
                   };
                 })}
               />
+              {(usage.by_actor || []).some((a) => a.actor_type === 'agent') && (
+                <UsageTable
+                  title={t('settings.usageStats.byActor')}
+                  columns={[
+                    t('settings.usageStats.actor'),
+                    t('settings.usageStats.calls'),
+                    t('settings.usageStats.in'),
+                    t('settings.usageStats.out'),
+                    t('settings.usageStats.cost'),
+                  ]}
+                  rows={(usage.by_actor || []).map((row) => ({
+                    key: row.actor_type,
+                    name: t(`settings.usageStats.actors.${row.actor_type}`, { defaultValue: humanize(row.actor_type) }),
+                    cells: [
+                      exact.format(row.calls),
+                      tokens(row.input_tokens),
+                      tokens(row.output_tokens),
+                      cost(row.estimated_cost_usd),
+                    ],
+                  }))}
+                />
+              )}
               <p className="pt-4 text-xs leading-relaxed text-ink-3">{t('settings.usageStats.costNote')}</p>
             </>
           )}
