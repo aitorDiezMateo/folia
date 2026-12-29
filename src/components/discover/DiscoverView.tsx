@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ChevronRight,
-  Compass,
   RefreshCw,
   Search,
   Sparkles,
@@ -26,7 +25,9 @@ import type {
 } from '../../types/folia';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 import { Button, IconButton, Segmented, SkeletonLines, Spinner } from '../common/ui';
+import { DiscoverAssessmentPanel, LocalMatchesStrip } from './DiscoverAssessment';
 import { DiscoverResultRow } from './DiscoverResultRow';
+import { ProjectRecommendations } from './ProjectRecommendations';
 
 type YearPreset = 'any' | '1y' | '3y' | '5y' | 'custom';
 
@@ -460,6 +461,7 @@ export const DiscoverView: React.FC = () => {
     return '';
   };
 
+  const effectiveProject = projects.find((p) => p.id === effectiveProjectId) || null;
   const exampleQueries = t('discover.exampleQueries', { returnObjects: true }) as string[];
   const isBusy = currentGraph ? currentGraph.status === 'loading' : searchStatus === 'loading';
   const hasAnyResults = Boolean(currentGraph || searchResponse || searchStatus !== 'idle');
@@ -882,31 +884,50 @@ export const DiscoverView: React.FC = () => {
           </section>
         )}
 
+        {/* Simultaneous local library co-search & honest AI assessment */}
+        {!currentGraph && searchResponse && searchStatus === 'idle' && (
+          <>
+            {(searchResponse.local_matches?.length || 0) > 0 && (
+              <LocalMatchesStrip
+                matches={searchResponse.local_matches || []}
+                onOpenPaper={(paperId, pageNumber) => openPaperTab(paperId, pageNumber)}
+              />
+            )}
+            {searchResponse.assessment && (
+              <DiscoverAssessmentPanel
+                query={searchResponse.query}
+                assessment={searchResponse.assessment}
+                projectId={effectiveProjectId}
+                sources={sources}
+                onFollowUpQuery={(fq) => {
+                  setQuery(fq);
+                  setMode('ai');
+                  void executeSearch({ overrideQuery: fq, overrideMode: 'ai' });
+                }}
+                onNotify={notify}
+              />
+            )}
+          </>
+        )}
+
         {/* Content states */}
         {!hasAnyResults ? (
-          <section className="py-16">
-            <div className="mx-auto max-w-2xl text-center">
-              <Compass className="mx-auto size-7 text-ink-3" strokeWidth={1.5} />
-              <h2 className="mt-3 text-base font-semibold">{t('discover.emptyTitle')}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('discover.emptyHint')}</p>
-            </div>
-            <div className="mx-auto mt-6 grid max-w-2xl gap-2 sm:grid-cols-2">
-              {Array.isArray(exampleQueries) &&
-                exampleQueries.map((example) => (
-                  <button
-                    key={example}
-                    type="button"
-                    onClick={() => {
-                      setQuery(example);
-                      void executeSearch({ overrideQuery: example });
-                    }}
-                    className="rounded-lg border border-line px-3.5 py-2.5 text-left text-[13px] leading-snug text-ink-2 transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
-                  >
-                    {example}
-                  </button>
-                ))}
-            </div>
-          </section>
+          <ProjectRecommendations
+            projectId={effectiveProjectId}
+            projectName={effectiveProject?.name || ''}
+            aiLanguage={aiLanguage}
+            exampleQueries={exampleQueries}
+            importingIds={importingIds}
+            resolveLibraryMatch={resolveLibraryMatch}
+            onRunQuery={(q) => {
+              setQuery(q);
+              setMode('ai');
+              void executeSearch({ overrideQuery: q, overrideMode: 'ai' });
+            }}
+            onImport={(c) => void handleImport(c)}
+            onOpenPaper={(id) => openPaperTab(id)}
+            onExploreGraph={handleExploreFromCandidate}
+          />
         ) : isBusy ? (
           <section className="py-10">
             <p className="mb-6 text-sm text-ink-2">
@@ -950,10 +971,12 @@ export const DiscoverView: React.FC = () => {
             </Button>
           </section>
         ) : activeCandidates.length === 0 ? (
-          <section className="py-20 text-center">
-            <h2 className="text-sm font-semibold">{t('discover.noResults')}</h2>
-            <p className="mx-auto mt-1 max-w-md text-sm text-ink-2">{t('discover.noResultsHint')}</p>
-          </section>
+          !currentGraph && searchResponse?.assessment ? null : (
+            <section className="py-20 text-center">
+              <h2 className="text-sm font-semibold">{t('discover.noResults')}</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm text-ink-2">{t('discover.noResultsHint')}</p>
+            </section>
+          )
         ) : displayedCandidates.length === 0 ? (
           <section className="py-16 text-center">
             <h2 className="text-sm font-semibold">{t('discover.filteredOut')}</h2>

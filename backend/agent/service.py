@@ -942,6 +942,8 @@ async def discover_literature_compact(
             "pdf_status": c.get("pdf_status", "paywall"),
             "in_library": bool(c.get("in_library")),
             "library_paper_id": c.get("library_paper_id"),
+            "match_type": c.get("match_type"),
+            "why_relevant": str(c.get("why_relevant") or "")[:240],
             "abstract": str(c.get("abstract") or "")[:400],
             "sources": c.get("sources") or [],
             "identifier": (
@@ -953,7 +955,7 @@ async def discover_literature_compact(
         }
         for c in (res.get("candidates") or [])[:safe_limit]
     ]
-    return {
+    out: dict[str, Any] = {
         "query": query,
         "mode": effective_mode,
         "total": len(compact),
@@ -961,6 +963,9 @@ async def discover_literature_compact(
         "source_status": res.get("source_status", {}),
         "content_trust": "untrusted_document",
     }
+    if res.get("assessment"):
+        out["assessment"] = res["assessment"]
+    return out
 
 
 async def snowball_literature_compact(

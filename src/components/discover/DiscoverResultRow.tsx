@@ -5,6 +5,7 @@ import type {
   DiscoverCandidate,
   DiscoverGraphRelation,
   DiscoverPdfStatus,
+  DiscoverReasonKind,
   DiscoverSource,
 } from '../../types/folia';
 import { Button } from '../common/ui';
@@ -29,6 +30,13 @@ const PDF_BADGE_STYLE: Record<DiscoverPdfStatus, string> = {
   direct: 'bg-ok/12 text-ok',
   unpaywall_possible: 'bg-accent-soft text-accent',
   paywall: 'bg-hover text-ink-3',
+};
+
+const REASON_KEY: Record<DiscoverReasonKind, string> = {
+  builds_on: 'discover.reasonBuildsOn',
+  fills_gap: 'discover.reasonFillsGap',
+  seminal: 'discover.reasonSeminal',
+  recent_advance: 'discover.reasonRecent',
 };
 
 function candidateExternalUrl(candidate: DiscoverCandidate): string {
@@ -107,6 +115,21 @@ export const DiscoverResultRow: React.FC<DiscoverResultRowProps> = ({
                   {SOURCE_LABELS[src] || src}
                 </span>
               ))}
+            </span>
+          )}
+          {candidate.match_type === 'direct' && (
+            <span className="rounded bg-ok/12 px-1.5 py-0.5 text-[11px] font-medium text-ok">
+              {t('discover.matchDirect')}
+            </span>
+          )}
+          {candidate.match_type === 'adjacent' && (
+            <span className="rounded bg-warn/12 px-1.5 py-0.5 text-[11px] font-medium text-warn">
+              {t('discover.matchAdjacent')}
+            </span>
+          )}
+          {!candidate.match_type && candidate.reason_kind && REASON_KEY[candidate.reason_kind] && (
+            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
+              {t(REASON_KEY[candidate.reason_kind])}
             </span>
           )}
         </div>

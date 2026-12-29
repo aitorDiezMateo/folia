@@ -144,6 +144,48 @@ async def _s2_get(
     return None
 
 
+async def _s2_post(
+    url: str,
+    *,
+    json_body: dict[str, Any],
+    params: dict[str, Any] | None = None,
+    api_key: str = "",
+    timeout: float = 12.0,
+) -> dict[str, Any] | None:
+    headers = {"x-api-key": api_key.strip()} if api_key.strip() else {}
+    last_error: SourceError | None = None
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for attempt in range(_S2_MAX_RETRIES + 1):
+            await _s2_throttle()
+            try:
+                resp = await client.post(url, params=params, json=json_body, headers=headers)
+            except httpx.TimeoutException as exc:
+                raise SourceError("timeout", f"Semantic Scholar timed out ({type(exc).__name__})") from exc
+            except httpx.HTTPError as exc:
+                raise SourceError("error", f"Semantic Scholar request failed ({type(exc).__name__})") from exc
+
+            if resp.status_code == 200:
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    raise SourceError("error", "Semantic Scholar returned invalid JSON") from exc
+                return data if isinstance(data, dict) else None
+            if resp.status_code == 404:
+                return None
+            if resp.status_code == 429 or resp.status_code >= 500:
+                status: SourceStatusCode = "rate_limited" if resp.status_code == 429 else "error"
+                last_error = SourceError(status, f"Semantic Scholar HTTP {resp.status_code}")
+                if attempt < _S2_MAX_RETRIES:
+                    delay = _parse_retry_after(resp.headers.get("retry-after"), attempt)
+                    await asyncio.sleep(delay)
+                    continue
+                raise last_error
+            raise SourceError("error", f"Semantic Scholar HTTP {resp.status_code}")
+    if last_error:
+        raise last_error
+    return None
+
+
 def _s2_to_raw(data: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(data, dict):
         return None
@@ -267,13 +309,41 @@ async def get_semantic_scholar_graph(
         return seed, items
     payload = await _s2_get(
         f"{_S2_BASE}/recommendations/v1/papers/forpaper/{s2_id}",
-        params={"fields": _S2_FIELDS, "limit": capped},
+        params={"fields": _S2_GRAPH_FIELDS, "limit": capped},
         api_key=api_key,
         timeout=timeout,
     )
     rows = (payload or {}).get("recommendedPapers") or []
     items = [rec for row in rows if (rec := _s2_to_raw(row))]
     return seed, items
+
+
+async def get_semantic_scholar_recommendations(
+    positive_paper_ids: list[str],
+    *,
+    negative_paper_ids: list[str] | None = None,
+    api_key: str = "",
+    limit: int = 15,
+    timeout: float = 12.0,
+) -> list[dict[str, Any]]:
+    pos_ids = list(
+        dict.fromkeys(str(pid).strip() for pid in positive_paper_ids if str(pid).strip())
+    )[:5]
+    if not pos_ids:
+        return []
+    neg_ids = list(
+        dict.fromkeys(str(pid).strip() for pid in (negative_paper_ids or []) if str(pid).strip())
+    )[:5]
+    capped = max(1, min(int(limit), 50))
+    payload = await _s2_post(
+        f"{_S2_BASE}/recommendations/v1/papers/",
+        params={"fields": _S2_GRAPH_FIELDS, "limit": capped},
+        json_body={"positivePaperIds": pos_ids, "negativePaperIds": neg_ids},
+        api_key=api_key,
+        timeout=timeout,
+    )
+    rows = (payload or {}).get("recommendedPapers") or []
+    return [rec for row in rows if (rec := _s2_to_raw(row))]
 
 
 # ---------- OpenAlex ----------

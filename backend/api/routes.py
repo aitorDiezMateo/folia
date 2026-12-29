@@ -54,6 +54,9 @@ from backend.discover.service import (
     import_discover_candidate as discover_import_candidate,
 )
 from backend.discover.service import (
+    recommend_for_project as discover_recommend_for_project,
+)
+from backend.discover.service import (
     search_papers as discover_search_papers,
 )
 from backend.ingestion.chunker import chunk_paper_sections
@@ -2623,6 +2626,8 @@ class DiscoverCandidate(BaseModel):
     library_paper_id: str | None = None
     relevance_score: float | None = None
     why_relevant: str = ""
+    match_type: str | None = None
+    reason_kind: str | None = None
 
 
 class DiscoverSearchRequest(BaseModel):
@@ -2666,6 +2671,7 @@ class ImportDiscoverRequest(BaseModel):
 async def discover_search(
     payload: DiscoverSearchRequest,
     repo: Repository = Depends(get_repo),
+    rag: HybridRAGEngine = Depends(get_rag),
 ) -> dict[str, Any]:
     lang, _ = _resolve_lang(repo, explicit=payload.language)
     llm_router = _make_router(repo)
@@ -2685,9 +2691,33 @@ async def discover_search(
             rerank=payload.rerank,
             language=lang,
             force_refresh=payload.force_refresh,
+            rag=rag,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/discover/recommendations")
+async def discover_recommendations(
+    project_id: str | None = None,
+    language: str | None = None,
+    limit: int = Query(12, ge=1, le=30),
+    force_refresh: bool = False,
+    repo: Repository = Depends(get_repo),
+) -> dict[str, Any]:
+    lang, _ = _resolve_lang(repo, explicit=language)
+    llm_router = _make_router(repo)
+    try:
+        return await discover_recommend_for_project(
+            repo,
+            llm_router,
+            project_id=project_id,
+            language=lang,
+            limit=limit,
+            force_refresh=force_refresh,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/discover/graph")

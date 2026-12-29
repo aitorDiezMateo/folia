@@ -18,6 +18,7 @@ import type {
   DiscoverGraphRequest,
   DiscoverGraphResponse,
   DiscoverImportResponse,
+  DiscoverRecommendationsResponse,
   DiscoverSearchRequest,
   DiscoverSearchResponse,
   Highlight,
@@ -493,6 +494,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ candidate }),
     }),
+  discoverRecommendations: (params?: {
+    project_id?: string | null;
+    language?: LanguageCode;
+    limit?: number;
+    force_refresh?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.project_id) qs.set('project_id', params.project_id);
+    if (params?.language) qs.set('language', params.language);
+    if (params?.limit != null) qs.set('limit', String(params.limit));
+    if (params?.force_refresh) qs.set('force_refresh', 'true');
+    const q = qs.toString();
+    return request<DiscoverRecommendationsResponse>(`/api/discover/recommendations${q ? `?${q}` : ''}`);
+  },
 
   // Settings, Providers, MCP
   getSettings: () => request<Record<string, any>>('/api/settings'),

@@ -583,6 +583,9 @@ export type DiscoverSource = 'openalex' | 'semantic_scholar' | 'arxiv';
 export type DiscoverSort = 'relevance' | 'citations' | 'recent';
 export type DiscoverGraphRelation = 'citations' | 'references' | 'related';
 export type DiscoverPdfStatus = 'direct' | 'unpaywall_possible' | 'paywall';
+export type DiscoverCoverage = 'high' | 'partial' | 'none';
+export type DiscoverMatchType = 'direct' | 'adjacent';
+export type DiscoverReasonKind = 'builds_on' | 'fills_gap' | 'seminal' | 'recent_advance';
 
 export interface DiscoverCandidate {
   candidate_id: string;
@@ -606,6 +609,30 @@ export interface DiscoverCandidate {
   library_paper_id: string | null;
   relevance_score: number | null;
   why_relevant: string;
+  match_type?: DiscoverMatchType | null;
+  reason_kind?: DiscoverReasonKind | null;
+}
+
+export interface DiscoverAssessment {
+  coverage: DiscoverCoverage;
+  summary: string;
+  gap_note: string;
+  follow_up_queries: string[];
+  direct_count: number;
+  adjacent_count: number;
+  generated_by: string;
+}
+
+export interface DiscoverLocalMatch {
+  paper_id: string;
+  title: string;
+  year: number | null;
+  project_id: string;
+  project_name: string;
+  section_title: string;
+  page_number: number;
+  snippet: string;
+  score: number;
 }
 
 export interface DiscoverSearchRequest {
@@ -625,6 +652,7 @@ export interface DiscoverSearchRequest {
 
 export interface DiscoverPlan {
   queries: string[];
+  concepts?: string[];
   year_from: number | null;
   year_to: number | null;
   open_access_only: boolean;
@@ -647,6 +675,21 @@ export interface DiscoverSearchResponse {
   candidates: DiscoverCandidate[];
   total_before_dedup: number;
   reranked_by: string;
+  assessment?: DiscoverAssessment | null;
+  local_matches?: DiscoverLocalMatch[];
+}
+
+export interface DiscoverRecommendationsResponse {
+  project_id: string;
+  project_name: string;
+  mode: 'starter' | 'library_seeds' | 'project_profile';
+  seed_count: number;
+  theme_summary: string;
+  suggested_queries: string[];
+  candidates: DiscoverCandidate[];
+  source_status: Record<string, DiscoverSourceStatus>;
+  cached: boolean;
+  generated_by: string;
 }
 
 export interface DiscoverGraphRequest {

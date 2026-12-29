@@ -3072,7 +3072,7 @@ def _compact_candidate_line(index: int, cand: dict[str, Any]) -> str:
 async def plan_discover_queries(
     router: LLMRouter, user_query: str, language: str = "en"
 ) -> dict[str, Any]:
-    """Translates a natural-language research goal into 1-3 crisp English academic search queries."""
+    """Translates a natural-language or conceptual research goal into 1-3 complementary English queries."""
     clean_query = re.sub(r"\s+", " ", (user_query or "")).strip()
     lang = "es" if str(language).startswith("es") else "en"
     fallback_intent = (
@@ -3082,6 +3082,7 @@ async def plan_discover_queries(
     )
     fallback = {
         "queries": [clean_query[:120]] if clean_query else [],
+        "concepts": [],
         "year_from": None,
         "year_to": None,
         "open_access_only": False,
@@ -3091,12 +3092,17 @@ async def plan_discover_queries(
     if not clean_query or not router.has_provider("fast"):
         return fallback
 
-    prompt = f"""Convert this researcher's query into 1 to 3 crisp English academic keyword search strings
-suitable for OpenAlex, Semantic Scholar, and arXiv (each <= 120 characters, no boolean clutter).
+    prompt = f"""Decompose this researcher's query or conceptual description into core academic concepts
+and 1 to 3 complementary English academic keyword search strings suitable for OpenAlex, Semantic Scholar,
+and arXiv (each <= 120 characters, no boolean clutter).
+- Query 1 should target the exact intersection of all concepts in the user's request.
+- Queries 2 and 3 (when the query combines multiple concepts) should target the closest adjacent
+  sub-angles so niche intersections still surface relevant adjacent literature.
 Also infer year_from, year_to, or open_access_only ONLY if clearly implied by the query.
 Return ONLY valid JSON:
 {{
-  "queries": ["english academic keyword query"],
+  "concepts": ["2-4 concise english core concepts"],
+  "queries": ["exact intersection query", "adjacent angle query"],
   "year_from": null,
   "year_to": null,
   "open_access_only": false,
@@ -3133,9 +3139,24 @@ User query: {clean_query[:600]}
     if not queries:
         queries = [clean_query[:120]]
 
+    concepts: list[str] = []
+    seen_concepts: set[str] = set()
+    raw_concepts = parsed.get("concepts")
+    if isinstance(raw_concepts, list):
+        for item in raw_concepts:
+            if not isinstance(item, str):
+                continue
+            cleaned = re.sub(r"\s+", " ", item).strip()[:60]
+            if cleaned and cleaned.lower() not in seen_concepts:
+                seen_concepts.add(cleaned.lower())
+                concepts.append(cleaned)
+            if len(concepts) >= 4:
+                break
+
     intent = re.sub(r"\s+", " ", str(parsed.get("intent_summary") or "")).strip()[:300]
     return {
         "queries": queries,
+        "concepts": concepts,
         "year_from": _valid_discover_year(parsed.get("year_from")),
         "year_to": _valid_discover_year(parsed.get("year_to")),
         "open_access_only": bool(parsed.get("open_access_only", False)),
@@ -3144,30 +3165,191 @@ User query: {clean_query[:600]}
     }
 
 
-async def rerank_discover_candidates(
+def _clean_follow_up_queries(raw: Any, fallback_concepts: list[str] | None = None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            cleaned = re.sub(r"\s+", " ", item).strip()[:120]
+            if cleaned and cleaned.lower() not in seen:
+                seen.add(cleaned.lower())
+                out.append(cleaned)
+            if len(out) >= 3:
+                return out
+    if not out and fallback_concepts:
+        clean_concepts = [c.strip() for c in fallback_concepts if isinstance(c, str) and c.strip()]
+        if len(clean_concepts) >= 2:
+            out.append(f"{clean_concepts[0]} {clean_concepts[1]}"[:120])
+        for c in clean_concepts:
+            if c.lower() not in seen and len(out) < 3:
+                seen.add(c.lower())
+                out.append(c[:120])
+    return out[:3]
+
+
+def _empty_discover_assessment(
+    user_query: str, language: str, concepts: list[str] | None = None
+) -> dict[str, Any]:
+    is_es = language == "es"
+    q_label = user_query.strip()[:160]
+    follow_ups = _clean_follow_up_queries(None, concepts)
+    return {
+        "coverage": "none",
+        "summary": (
+            f"No se encontraron artículos en las fuentes consultadas que coincidan con «{q_label}». "
+            "Puede que esta combinación exacta de conceptos sea muy específica, reciente o se publique con otra terminología."
+            if is_es
+            else (
+                f'No papers were found across the searched registries matching "{q_label}". '
+                "This exact combination of concepts may be very niche, recent, or indexed under different terminology."
+            )
+        ),
+        "gap_note": (
+            "Prueba a relajar algún concepto, ampliar el rango de años o crear un vigilante para seguir nuevas publicaciones."
+            if is_es
+            else "Try relaxing one concept, widening the year range, or creating a topic watcher for future publications."
+        ),
+        "follow_up_queries": follow_ups,
+        "direct_count": 0,
+        "adjacent_count": 0,
+        "generated_by": "deterministic",
+    }
+
+
+def _offline_discover_assessment(
+    user_query: str,
+    candidates: list[dict[str, Any]],
+    language: str,
+    concepts: list[str] | None = None,
+) -> dict[str, Any]:
+    if not candidates:
+        return _empty_discover_assessment(user_query, language, concepts)
+    is_es = language == "es"
+    years = [int(c["year"]) for c in candidates if isinstance(c.get("year"), int)]
+    year_span = f"{min(years)}–{max(years)}" if years else ("s.f." if is_es else "n.d.")
+    top_titles = [
+        str(c.get("title") or "").strip()[:90]
+        for c in candidates[:2]
+        if str(c.get("title") or "").strip()
+    ]
+    examples = (
+        (" Destacan: " + "; ".join(f"«{t}»" for t in top_titles) + ".")
+        if is_es and top_titles
+        else (
+            (" Top hits include: " + "; ".join(f'"{t}"' for t in top_titles) + ".")
+            if top_titles
+            else ""
+        )
+    )
+    summary = (
+        f"Se recuperaron {len(candidates)} artículos candidatos ({year_span}) relacionados con «{user_query[:120]}».{examples} "
+        "Conecta un proveedor de IA en Ajustes para evaluar con precisión si cubren exactamente tu consulta o solo ángulos cercanos."
+        if is_es
+        else (
+            f'Retrieved {len(candidates)} candidate papers ({year_span}) related to "{user_query[:120]}".{examples} '
+            "Connect an AI provider in Settings to assess whether they directly address your query or only adjacent angles."
+        )
+    )
+    return {
+        "coverage": "partial",
+        "summary": summary,
+        "gap_note": "",
+        "follow_up_queries": _clean_follow_up_queries(None, concepts),
+        "direct_count": 0,
+        "adjacent_count": len(candidates),
+        "generated_by": "local-extractor",
+    }
+
+
+def _deterministic_assessment_summary(
+    coverage: str,
+    user_query: str,
+    candidates: list[dict[str, Any]],
+    direct_count: int,
+    adjacent_count: int,
+    language: str,
+) -> str:
+    is_es = language == "es"
+    top_titles = [
+        str(c.get("title") or "").strip()[:90]
+        for c in candidates[:2]
+        if str(c.get("title") or "").strip()
+    ]
+    refs = "; ".join(f"«{t}»" if is_es else f'"{t}"' for t in top_titles)
+    if coverage == "none":
+        return (
+            f"Ninguno de los {len(candidates)} artículos recuperados aborda directamente «{user_query[:120]}»."
+            + (f" Los resultados más cercanos ({refs}) tratan temas relacionados." if refs else "")
+            if is_es
+            else (
+                f'None of the {len(candidates)} retrieved papers directly address "{user_query[:120]}".'
+                + (f" Closest retrieved works ({refs}) cover related ground." if refs else "")
+            )
+        )
+    if coverage == "partial":
+        return (
+            f"Cobertura parcial para «{user_query[:120]}»: {direct_count} coincidencia(s) directa(s) y {adjacent_count} trabajo(s) relacionado(s)."
+            + (f" Entre los más relevantes: {refs}." if refs else "")
+            if is_es
+            else (
+                f'Partial coverage for "{user_query[:120]}": {direct_count} direct match(es) and {adjacent_count} related paper(s).'
+                + (f" Most relevant hits include {refs}." if refs else "")
+            )
+        )
+    return (
+        f"Buena cobertura para «{user_query[:120]}»: se encontraron {direct_count} coincidencia(s) directa(s)."
+        + (f" Destacan {refs}." if refs else "")
+        if is_es
+        else (
+            f'Strong coverage for "{user_query[:120]}": found {direct_count} direct match(es).'
+            + (f" Leading papers include {refs}." if refs else "")
+        )
+    )
+
+
+async def analyze_and_rerank_discover_candidates(
     router: LLMRouter,
     user_query: str,
     candidates: list[dict[str, Any]],
     language: str = "en",
-) -> tuple[list[dict[str, Any]], str]:
-    """Scores and explains the top 20 candidates without altering any paper metadata."""
-    if not candidates or not router.has_provider("fast"):
-        return candidates, ""
+    concepts: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+    """Single fast LLM call that reranks candidates, tags match_type, and writes an honest coverage brief."""
+    lang = "es" if str(language).startswith("es") else "en"
+    if not candidates:
+        return [], "", _empty_discover_assessment(user_query, lang, concepts)
+    if not router.has_provider("fast"):
+        return (
+            candidates,
+            "",
+            _offline_discover_assessment(user_query, candidates, lang, concepts),
+        )
 
     head = candidates[:20]
     tail = candidates[20:]
-    lang = "es" if str(language).startswith("es") else "en"
     id_to_idx = {f"P{i + 1:02d}": i for i in range(len(head))}
     listing = "\n".join(
         f"[P{i + 1:02d}] {_compact_candidate_line(i, cand).split(' ', 1)[1]}"
         for i, cand in enumerate(head)
     )
-    prompt = f"""Score how well each academic paper matches the researcher's query.
-Never invent papers or modify titles/metadata. Copy the exact paper id (e.g. "P01") from the list below.
+    lang_name = "Spanish" if lang == "es" else "English"
+    prompt = f"""Evaluate how well these candidate academic papers answer the researcher's query or conceptual description.
+Be STRICTLY HONEST about coverage:
+- "high": multiple papers directly address the exact intersection of concepts asked.
+- "partial": some papers touch parts of the query or adjacent sub-problems, or only 1 paper matches closely.
+- "none": none of the papers truly address this specific combination/topic (say so plainly in summary!).
+Never invent papers, metrics, or modify titles/metadata. Copy exact paper ids (e.g. "P01") in rankings[].id.
+Do NOT reference internal list IDs like P01 or P10 in summary or gap_note; refer to papers by short title and year instead.
 Return ONLY valid JSON:
 {{
+  "coverage": "high | partial | none",
+  "summary": "3-5 concise sentences in {lang_name} grounded strictly in the candidates below, describing what was found (or explicitly stating nothing directly matches this exact intersection). Cite only papers from this list.",
+  "gap_note": "Optional 1 sentence in {lang_name} explaining which aspect/intersection is missing (empty string if coverage is high).",
+  "follow_up_queries": ["2-3 concise English academic follow-up queries to explore adjacent or missing angles"],
   "rankings": [
-    {{"id": "P01", "relevance_score": 0.92, "why_relevant": "One concise sentence explaining fit for THIS specific paper."}}
+    {{"id": "P01", "relevance_score": 0.92, "match_type": "direct | adjacent", "why_relevant": "One concise sentence in {lang_name} explaining fit for THIS specific paper."}}
   ]
 }}
 
@@ -3186,10 +3368,14 @@ Candidates:
     )
     parsed = extract_json_object(resp.text) if resp else None
     raw_rankings = parsed.get("rankings") if parsed else None
-    if not resp or not isinstance(raw_rankings, list):
-        return candidates, ""
+    if not resp or not parsed or not isinstance(raw_rankings, list):
+        return (
+            candidates,
+            "",
+            _offline_discover_assessment(user_query, candidates, lang, concepts),
+        )
 
-    updates: dict[int, tuple[float | None, str]] = {}
+    updates: dict[int, tuple[float | None, str, str]] = {}
     for entry in raw_rankings:
         if not isinstance(entry, dict):
             continue
@@ -3207,20 +3393,397 @@ Candidates:
         score: float | None = None
         if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool):
             score = round(max(0.0, min(1.0, float(raw_score))), 4)
+        raw_mt = str(entry.get("match_type") or "").strip().lower()
+        if raw_mt in ("direct", "adjacent"):
+            match_type = raw_mt
+        else:
+            match_type = "direct" if (score is not None and score >= 0.70) else "adjacent"
         why = re.sub(r"\s+", " ", str(entry.get("why_relevant") or "")).strip()[:280]
-        updates[idx] = (score, why)
+        updates[idx] = (score, match_type, why)
 
     if not updates:
-        return candidates, ""
+        return (
+            candidates,
+            "",
+            _offline_discover_assessment(user_query, candidates, lang, concepts),
+        )
 
     reranked_head: list[dict[str, Any]] = []
+    scores: list[float] = []
+    direct_count = 0
+    adjacent_count = 0
     for i, cand in enumerate(head):
         if i in updates:
-            score, why = updates[i]
-            reranked_head.append({**cand, "relevance_score": score, "why_relevant": why})
+            score, match_type, why = updates[i]
+            if score is not None:
+                scores.append(score)
+            if match_type == "direct":
+                direct_count += 1
+            else:
+                adjacent_count += 1
+            reranked_head.append(
+                {
+                    **cand,
+                    "relevance_score": score,
+                    "match_type": match_type,
+                    "why_relevant": why,
+                }
+            )
         else:
             reranked_head.append(cand)
-    return reranked_head + list(tail), f"{resp.provider}/{resp.model}"
+
+    max_score = max(scores) if scores else 0.0
+    raw_cov = str(parsed.get("coverage") or "").strip().lower()
+    if raw_cov in ("high", "partial", "none"):
+        coverage = raw_cov
+    elif direct_count >= 2 and max_score >= 0.72:
+        coverage = "high"
+    elif direct_count >= 1 or max_score >= 0.45:
+        coverage = "partial"
+    else:
+        coverage = "none"
+
+    # Honesty guardrail: never advertise "high" coverage without strong direct hits.
+    if coverage == "high" and (max_score < 0.55 or direct_count == 0):
+        coverage = "partial" if max_score >= 0.35 else "none"
+
+    summary = re.sub(r"\s+", " ", str(parsed.get("summary") or "")).strip()[:1200]
+    if not summary:
+        ordered_preview = sorted(
+            reranked_head,
+            key=lambda c: (
+                c.get("relevance_score") is None,
+                -(float(c["relevance_score"]) if c.get("relevance_score") is not None else 0.0),
+            ),
+        )
+        summary = _deterministic_assessment_summary(
+            coverage, user_query, ordered_preview, direct_count, adjacent_count, lang
+        )
+
+    gap_note = re.sub(r"\s+", " ", str(parsed.get("gap_note") or "")).strip()[:400]
+    if coverage == "high":
+        gap_note = ""
+    follow_ups = _clean_follow_up_queries(parsed.get("follow_up_queries"), concepts)
+    provider_tag = f"{resp.provider}/{resp.model}"
+    assessment = {
+        "coverage": coverage,
+        "summary": summary,
+        "gap_note": gap_note,
+        "follow_up_queries": follow_ups,
+        "direct_count": direct_count,
+        "adjacent_count": adjacent_count,
+        "generated_by": provider_tag,
+    }
+    return reranked_head + list(tail), provider_tag, assessment
+
+
+async def rerank_discover_candidates(
+    router: LLMRouter,
+    user_query: str,
+    candidates: list[dict[str, Any]],
+    language: str = "en",
+) -> tuple[list[dict[str, Any]], str]:
+    """Backward-compatible wrapper returning (ranked_candidates, reranked_by)."""
+    ranked, reranked_by, _ = await analyze_and_rerank_discover_candidates(
+        router, user_query, candidates, language=language
+    )
+    return ranked, reranked_by
+
+
+def _fallback_project_recommendations_plan(
+    *,
+    project_name: str,
+    project_description: str,
+    paper_titles: list[str],
+    topic_groups: list[str],
+    language: str,
+) -> dict[str, Any]:
+    is_es = language == "es"
+    raw_terms: list[str] = []
+    if project_description.strip():
+        raw_terms.append(project_description.strip()[:100])
+    for t in paper_titles[:2]:
+        if t.strip():
+            raw_terms.append(t.strip()[:90])
+    for g in topic_groups[:2]:
+        if g.strip() and project_name.strip():
+            raw_terms.append(f"{g.strip()} {project_name.strip()}"[:100])
+    if not raw_terms and project_name.strip():
+        raw_terms.append(project_name.strip()[:100])
+
+    queries: list[str] = []
+    seen: set[str] = set()
+    for item in raw_terms:
+        cleaned = re.sub(r"\s+", " ", item).strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            queries.append(cleaned)
+        if len(queries) >= 3:
+            break
+
+    suggested: list[str] = []
+    label = project_description.strip() or project_name.strip()
+    if label:
+        suggested.append(
+            f"Avances recientes y benchmarks en {label[:80]}"
+            if is_es
+            else f"Recent advances and benchmarks in {label[:80]}"
+        )
+        suggested.append(
+            f"Revisiones sistemáticas y surveys sobre {label[:80]}"
+            if is_es
+            else f"Surveys and open challenges in {label[:80]}"
+        )
+    for g in topic_groups[:2]:
+        if g.strip():
+            suggested.append(
+                f"Métodos estado del arte en {g.strip()}"
+                if is_es
+                else f"State-of-the-art methods for {g.strip()}"
+            )
+    for t in paper_titles[:2]:
+        if len(suggested) >= 4:
+            break
+        if t.strip():
+            suggested.append(
+                f"Trabajos que extienden o mejoran «{t.strip()[:60]}»"
+                if is_es
+                else f"Follow-up papers extending {t.strip()[:60]}"
+            )
+
+    theme_summary = (
+        f"Recomendaciones basadas en el proyecto «{project_name}»"
+        + (f" ({len(paper_titles)} artículos)." if paper_titles else ".")
+        if is_es
+        else f'Recommendations tailored to "{project_name}"'
+        + (f" ({len(paper_titles)} papers)." if paper_titles else ".")
+    )
+    return {
+        "queries": queries,
+        "suggested_queries": suggested[:4],
+        "theme_summary": theme_summary,
+        "generated_by": "local-extractor",
+    }
+
+
+async def plan_project_recommendations(
+    router: LLMRouter,
+    *,
+    project_name: str,
+    project_description: str,
+    paper_titles: list[str],
+    topic_groups: list[str],
+    language: str = "en",
+) -> dict[str, Any]:
+    """Derives search queries and clickable exploration prompts tailored to a research project."""
+    lang = "es" if str(language).startswith("es") else "en"
+    fallback = _fallback_project_recommendations_plan(
+        project_name=project_name,
+        project_description=project_description,
+        paper_titles=paper_titles,
+        topic_groups=topic_groups,
+        language=lang,
+    )
+    if not router.has_provider("fast"):
+        return fallback
+
+    lang_name = "Spanish" if lang == "es" else "English"
+    papers_block = "\n".join(f"- {t[:120]}" for t in paper_titles[:10]) or "(none yet)"
+    groups_block = ", ".join(topic_groups[:8]) or "(none)"
+    prompt = f"""Plan literature recommendations for a researcher's project.
+Return ONLY valid JSON:
+{{
+  "queries": ["2-3 concise English academic keyword queries (<= 100 chars each) to find the most valuable NEW papers for this project"],
+  "suggested_queries": ["Exactly 4 clickable natural-language research prompts in {lang_name} that explore adjacent methods, recent advances, benchmarks, or open gaps"],
+  "theme_summary": "One crisp sentence in {lang_name} summarizing the project's research focus."
+}}
+
+Project name: {project_name[:120]}
+Description: {project_description[:400] or '(empty)'}
+Topic groups: {groups_block}
+Current papers:
+{papers_block}
+"""
+    resp = await router.complete(
+        system=f"You are Folia's academic search planner. {_lang_instruction(lang)} Return strictly JSON.",
+        prompt=prompt,
+        profile="fast",
+        reasoning="none",
+        operation="discover_recommend_plan",
+        expect_json=True,
+    )
+    parsed = extract_json_object(resp.text) if resp else None
+    if not resp or not parsed:
+        return fallback
+
+    queries: list[str] = []
+    seen_q: set[str] = set()
+    for item in (parsed.get("queries") if isinstance(parsed.get("queries"), list) else []):
+        if isinstance(item, str):
+            c = re.sub(r"\s+", " ", item).strip()[:120]
+            if c and c.lower() not in seen_q:
+                seen_q.add(c.lower())
+                queries.append(c)
+            if len(queries) >= 3:
+                break
+    suggested: list[str] = []
+    seen_s: set[str] = set()
+    for item in (
+        parsed.get("suggested_queries") if isinstance(parsed.get("suggested_queries"), list) else []
+    ):
+        if isinstance(item, str):
+            c = re.sub(r"\s+", " ", item).strip()[:160]
+            if c and c.lower() not in seen_s:
+                seen_s.add(c.lower())
+                suggested.append(c)
+            if len(suggested) >= 4:
+                break
+    theme_summary = re.sub(r"\s+", " ", str(parsed.get("theme_summary") or "")).strip()[:280]
+    return {
+        "queries": queries or fallback["queries"],
+        "suggested_queries": suggested or fallback["suggested_queries"],
+        "theme_summary": theme_summary or fallback["theme_summary"],
+        "generated_by": f"{resp.provider}/{resp.model}",
+    }
+
+
+def _offline_explain_recommendations(
+    candidates: list[dict[str, Any]],
+    *,
+    project_name: str,
+    language: str,
+) -> list[dict[str, Any]]:
+    import datetime
+
+    cur_year = datetime.datetime.now(datetime.UTC).year
+    is_es = language == "es"
+    out: list[dict[str, Any]] = []
+    for cand in candidates:
+        citations = int(cand.get("citation_count") or 0)
+        year = cand.get("year")
+        if citations >= 200:
+            rk = "seminal"
+            why = (
+                f"Referencia fundamental muy citada para «{project_name}»."
+                if is_es
+                else f'Highly cited foundational work relevant to "{project_name}".'
+            )
+        elif isinstance(year, int) and year >= cur_year - 1:
+            rk = "recent_advance"
+            why = (
+                f"Publicación reciente en un área alineada con «{project_name}»."
+                if is_es
+                else f'Recent publication aligned with "{project_name}".'
+            )
+        else:
+            rk = "builds_on"
+            why = (
+                f"Conecta con los temas y artículos de «{project_name}»."
+                if is_es
+                else f'Connects with the themes and papers in "{project_name}".'
+            )
+        out.append({**cand, "reason_kind": rk, "why_relevant": why})
+    return out
+
+
+async def explain_project_recommendations(
+    router: LLMRouter,
+    *,
+    project_name: str,
+    project_description: str,
+    paper_titles: list[str],
+    candidates: list[dict[str, Any]],
+    language: str = "en",
+) -> tuple[list[dict[str, Any]], str]:
+    """Ranks candidate recommendations and explains why each fits the target project."""
+    lang = "es" if str(language).startswith("es") else "en"
+    if not candidates:
+        return [], ""
+    if not router.has_provider("fast"):
+        return (
+            _offline_explain_recommendations(candidates, project_name=project_name, language=lang),
+            "local-extractor",
+        )
+
+    head = candidates[:18]
+    tail = candidates[18:]
+    id_to_idx = {f"P{i + 1:02d}": i for i in range(len(head))}
+    listing = "\n".join(
+        f"[P{i + 1:02d}] {_compact_candidate_line(i, cand).split(' ', 1)[1]}"
+        for i, cand in enumerate(head)
+    )
+    papers_block = "; ".join(t[:90] for t in paper_titles[:8]) or "(empty library)"
+    lang_name = "Spanish" if lang == "es" else "English"
+    prompt = f"""Rank how valuable each candidate paper is as a NEXT READ for this research project.
+Assign a reason_kind from: "builds_on", "fills_gap", "seminal", "recent_advance".
+Copy exact paper ids (e.g. "P01"). Never invent metadata.
+Return ONLY valid JSON:
+{{
+  "rankings": [
+    {{"id": "P01", "relevance_score": 0.91, "reason_kind": "builds_on", "why_relevant": "One crisp sentence in {lang_name} explaining why this fits THIS project."}}
+  ]
+}}
+
+Project: {project_name[:120]}
+Description: {project_description[:400] or '(none)'}
+Current project papers: {papers_block}
+
+Candidates:
+{listing}
+"""
+    resp = await router.complete(
+        system=f"You are Folia's academic relevance reranker. {_lang_instruction(lang)} Return strictly JSON.",
+        prompt=prompt,
+        profile="fast",
+        reasoning="none",
+        operation="discover_recommend_rank",
+        expect_json=True,
+    )
+    parsed = extract_json_object(resp.text) if resp else None
+    raw_rankings = parsed.get("rankings") if parsed else None
+    if not resp or not isinstance(raw_rankings, list):
+        return (
+            _offline_explain_recommendations(candidates, project_name=project_name, language=lang),
+            "local-extractor",
+        )
+
+    valid_kinds = {"builds_on", "fills_gap", "seminal", "recent_advance"}
+    updates: dict[int, tuple[float | None, str, str]] = {}
+    for entry in raw_rankings:
+        if not isinstance(entry, dict):
+            continue
+        raw_id = entry.get("id")
+        idx = id_to_idx.get(raw_id.strip().upper()) if isinstance(raw_id, str) else None
+        if idx is None or idx in updates:
+            continue
+        raw_score = entry.get("relevance_score")
+        score = (
+            round(max(0.0, min(1.0, float(raw_score))), 4)
+            if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
+            else None
+        )
+        rk = str(entry.get("reason_kind") or "").strip().lower()
+        if rk not in valid_kinds:
+            rk = "builds_on"
+        why = re.sub(r"\s+", " ", str(entry.get("why_relevant") or "")).strip()[:280]
+        updates[idx] = (score, rk, why)
+
+    if not updates:
+        return (
+            _offline_explain_recommendations(candidates, project_name=project_name, language=lang),
+            "local-extractor",
+        )
+
+    ranked_head: list[dict[str, Any]] = []
+    for i, cand in enumerate(head):
+        if i in updates:
+            score, rk, why = updates[i]
+            ranked_head.append(
+                {**cand, "relevance_score": score, "reason_kind": rk, "why_relevant": why}
+            )
+        else:
+            ranked_head.append(cand)
+    return ranked_head + list(tail), f"{resp.provider}/{resp.model}"
 
 
 def _fallback_discover_synthesis(
