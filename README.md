@@ -22,6 +22,7 @@ Folia combines a clean, distraction-free editorial reader with an interactive vi
 - **Visual, AI-Native Reading** — Extracts original PDF figures with *"What to look for"* explanations, embeds interactive diagrams/charts/simulations directly into sections, and supports live `folia-flow`, `folia-chart`, and sandboxed `folia-anim` blocks in both Living Paper and Copilot.
 - **Cost & Rate-Limit Transparency** — Profile-based routing (`fast` / `balanced` / `frontier`), live provider model catalogs, Anthropic prompt caching, `Eco / Balanced / Auto` budget modes, local **Ollama** routing for free fast tasks, and a live **Usage & savings** panel.
 - **Zero-Hallucination Paper Discovery** — Federated search across **OpenAlex**, **Semantic Scholar**, **arXiv**, and **Crossref** with AI query planning, reranking, citation snowballing, and automatic legal Open Access PDF downloads (plus **Unpaywall** fallback).
+- **Agent-First Infrastructure (Dual Human + Agent)** — Exposes a bimodal CLI (`folia --json`), **MCP 2.0** (Streamable HTTP `/mcp` + `stdio`, 15 tools, 7 resources, 4 prompts), `agent-kit/SKILL.md`, typed Python SDK, scoped bearer tokens with spend caps, an **Agent Hub** tab for headless runs/reviews/watchers, **Paper → Code** algorithm specs, and an **A2A** Agent Card (`/.well-known/agent.json`).
 
 ---
 
@@ -66,6 +67,13 @@ Find real, verified papers without hallucinated references:
 
 ---
 
+### 5. Agent-First Infrastructure & Agent Hub
+Folia exposes its core engine to both humans and autonomous agents over **MCP 2.0** (Streamable HTTP `/mcp` and `stdio`, 15 tools, 7 resources, 4 prompts), a bimodal **CLI** (`folia --json`), a typed **Python SDK** (`backend.sdk`), **Paper → Code** algorithm specs, scheduled **literature watchers**, and an **A2A** Agent Card (`/.well-known/agent.json`). The **Agent Hub** tab lets you launch capped headless runs, approve checkpoints, review/accept/discard agent contributions, manage watchers, and inspect the audit trail.
+
+![Folia Agent Hub in Light mode](docs/screenshots/agent-hub.png)
+
+---
+
 ## Architecture Overview
 
 ```mermaid
@@ -75,12 +83,13 @@ flowchart LR
     DB["SQLite + sqlite-vec + FTS5\n(.folia/folia.db)"]
     LLM["3-Layer AI Router\n(Cloud APIs · Ollama/LM Studio · CLI)"]
     ACAD["Academic APIs\n(OpenAlex · S2 · arXiv · Crossref · Unpaywall)"]
-    MCP["Local MCP Server\n(stdio JSON-RPC)"]
+    MCP["Agent Surfaces\n(MCP 2.0 · CLI · Python SDK · A2A)"]
 
     UI <-->|"REST + SSE Streaming"| API
     API <--> DB
     API <--> LLM
     API <--> ACAD
+    MCP <--> API
     MCP <--> DB
 ```
 
@@ -139,10 +148,21 @@ uv run --project backend ruff check backend
 uv run --project backend pytest backend/tests -v
 ```
 
-### 5. Run the local MCP server
+### 5. Connect agents (MCP 2.0, CLI, SDK & A2A)
 ```powershell
+# Bimodal agent CLI
+uv run --project backend folia --agent-manifest
+
+# MCP 2.0 Streamable HTTP (served automatically by the backend)
+#   http://127.0.0.1:8765/mcp
+
+# MCP 2.0 stdio server
 uv run --project backend python -m backend.mcp.server
+
+# A2A Agent Card
+#   http://127.0.0.1:8765/.well-known/agent.json
 ```
+See [`agent-kit/SKILL.md`](agent-kit/SKILL.md) and [`docs/mcp-and-architecture.md`](docs/mcp-and-architecture.md) for tokens, scopes, autonomous runs, literature watchers, and Paper → Code specs.
 
 ---
 

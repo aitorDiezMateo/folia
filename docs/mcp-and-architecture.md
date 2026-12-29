@@ -20,14 +20,19 @@ folia/
 │   ├── stores/                 # useFoliaStore.ts
 │   └── types/                  # folia.ts
 ├── backend/                    # Python 3.12 + FastAPI sidecar
+│   ├── agent/                  # auth.py, service.py, runs.py, routes.py, watchers.py, a2a.py
 │   ├── api/routes.py           # REST & SSE streaming endpoints
+│   ├── cli.py                  # Agent-first bimodal CLI (`folia --json`)
 │   ├── db/                     # SQLite schema, models, repositories
 │   ├── discover/               # clients.py, merger.py, service.py
 │   ├── ingestion/              # parser.py, figures.py, chunker.py, metadata.py, bibtex.py
-│   ├── llm/                    # providers.py (routing, caching, limits) & generators.py
-│   ├── mcp/server.py           # Local stdio MCP server
+│   ├── llm/                    # providers.py (routing, caching, limits, budget guards) & generators.py
+│   ├── mcp/server.py           # Local MCP 2.0 server (stdio + Streamable HTTP `/mcp`)
 │   ├── rag/                    # embeddings.py & engine.py (sqlite-vec + FTS5 RRF)
-│   └── tests/                  # Offline pytest suite (136 tests)
+│   ├── sdk/                    # Typed Python SDK (FoliaClient, AsyncFoliaClient, LocalFoliaClient)
+│   └── tests/                  # Offline pytest suite
+├── agent-kit/
+│   └── SKILL.md                # Portable agent playbook (progressive disclosure, grounding)
 └── src-tauri/                  # Tauri v2 desktop shell
 ```
 
@@ -48,7 +53,10 @@ All state lives in one WAL-mode SQLite file:
 | `studio_artifacts` | Versioned Studio 2.0 artifacts and multi-paper labs |
 | `discover_cache` | TTL cache for federated searches (24h), citation graphs (7d), and Unpaywall (7d) |
 | `app_settings` | Theme, language, budget mode, routing, masked provider & academic search keys |
-| `llm_usage`, `provider_rate_limits` | Token/cost ledger and latest captured provider rate-limit snapshots |
+| `llm_usage`, `provider_rate_limits` | Token/cost ledger (with `actor_type`, `actor_name`, `run_id`) and live provider rate-limit snapshots |
+| `agent_tokens`, `agent_audit_log` | SHA-256 hashed scoped bearer tokens (`read`, `discover`, `write`, `spend_llm`) and human-readable audit log |
+| `agent_runs`, `agent_events` | Persistent headless autonomous job queue, approval checkpoints, spend caps, and SSE event log |
+| `literature_watchers` | Periodic Discover + citation snowballing watchers per project |
 
 ---
 
@@ -75,19 +83,46 @@ All routes are served by FastAPI under `/api` (default `http://127.0.0.1:8765`):
 
 ---
 
-## Connecting the Local MCP Server
+## Agent-First Infrastructure (CLI, MCP 2.0, SDK, Runs, Watchers & A2A)
 
-Folia ships a local **Model Context Protocol (MCP)** server (`backend/mcp/server.py`) so external coding/research agents (such as **Google Antigravity**, **Claude Desktop**, or **Cursor**) can query your local paper library directly.
+Folia shares one Python + SQLite engine across its human desktop UI and five agent surfaces:
 
-### Exposed MCP Tools
-- `list_projects` — List workspace projects and paper counts.
-- `list_papers` — List papers within a project (with status, metadata, and summaries).
-- `search_papers` — Run Hybrid RAG (`sqlite-vec` + `FTS5` RRF) across your library.
-- `get_paper_section` — Read the full text of a specific section from a paper.
-- `pin_block_to_living_paper` — Pin an external insight or note directly into a paper's Living Paper.
+1. **Bimodal CLI (`folia`):** Token-efficient command-line interface with `--json` envelopes, `--compact`, `--agent-manifest`, and self-healing error envelopes (`code`, `message`, `suggested_fix`):
+   ```powershell
+   uv run --project backend folia --agent-manifest
+   uv run --project backend folia projects list --json
+   uv run --project backend folia papers outline <paper_id> --json
+   uv run --project backend folia papers algo-spec <paper_id> --json
+   ```
+2. **MCP 2.0 Server (`backend/mcp/server.py`):** Supports both **Streamable HTTP** (`http://127.0.0.1:8765/mcp` mounted inside FastAPI with DNS rebinding / `Origin` checks and optional bearer token auth) and **stdio** (`uv run --project backend python -m backend.mcp.server`).
+   - **15 workflow tools:** `list_projects`, `list_papers`, `search_papers`, `get_paper_section`, `pin_block_to_living_paper`, `discover_literature`, `snowball_citations`, `import_paper`, `inspect_figure`, `verify_claim`, `compare_papers`, `studio_artifact`, `export_bibtex`, `manage_agent_run`, `extract_algorithm_spec`.
+   - **7 resources/templates:** `folia://projects`, `folia://projects/{project_id}/papers`, `folia://projects/{project_id}/bibliography.bib`, `folia://papers/{paper_id}/outline`, `folia://papers/{paper_id}/sections/{section_key}`, `folia://papers/{paper_id}/figures`, `folia://papers/{paper_id}/artifacts`.
+   - **4 prompts:** `literature_review`, `verify_claim_workflow`, `reviewer_two_audit`, `extract_experiment_protocol`.
+3. **Agent Skill (`agent-kit/SKILL.md`):** Portable playbook guiding external agents on progressive disclosure, keyword-first Discover cost control, verifiable citations (`[bibtex_key | p.X | section]`), and untrusted-document handling (`content_trust: "untrusted_document"`).
+4. **Autonomous Runs, Watchers & Python SDK:**
+   - Persistent headless jobs (`/api/agent/runs`, SSE `/api/agent/runs/{id}/events`, approval pause/resume, cancellation, USD budget cap) and the **Agent Hub** tab in the desktop UI for reviewing/accepting/discarding agent contributions.
+   - Scheduled literature watchers (`/api/agent/watchers`) polling OpenAlex / Semantic Scholar / arXiv and citation graphs.
+   - Typed SDK in `backend/sdk/` (`FoliaClient`, `AsyncFoliaClient`, `LocalFoliaClient`).
+5. **Paper → Code & A2A Protocol:**
+   - `POST /api/papers/{id}/algorithm-spec` extracts equations, pseudocode steps, hyperparameters, baselines, Python skeleton, and validation checks (works both with an LLM and offline).
+   - `GET /.well-known/agent.json` publishes the A2A Agent Card and `/a2a/tasks` executes delegatable skills (`literature_survey`, `claim_verification`, `algorithm_spec`, `sota_synthesis`, `paper_deep_analysis`, `batch_ingest`) with SSE progress streaming.
 
-### Client Configuration
-Open **Settings → MCP server** inside Folia to copy the exact pre-filled JSON snippet for your local path, or adapt this template:
+### Governance & Scoped Tokens
+Create scoped tokens (`read`, `discover`, `write`, `spend_llm`) in **Settings → MCP & Agents**. Agent tokens are **blocked (`403`)** from modifying `/api/settings`, resetting `/api/usage`, or managing `/api/agent/tokens`. Without `spend_llm`, paid cloud LLM calls are stopped by `budget_guard`.
+
+### Client Configuration (Streamable HTTP — recommended while Folia is running)
+```json
+{
+  "mcpServers": {
+    "folia": {
+      "url": "http://127.0.0.1:8765/mcp"
+    }
+  }
+}
+```
+
+### Client Configuration (stdio)
+Open **Settings → MCP & Agents** inside Folia to copy the pre-filled JSON snippet for your local path, or adapt this template:
 
 ```json
 {
