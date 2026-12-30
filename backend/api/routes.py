@@ -6,22 +6,21 @@ import json
 import logging
 import re
 import shutil
-import sys
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, Literal
 
 import pymupdf
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from backend import __version__
-from backend.agent.auth import current_principal, make_agent_router
+from backend.agent.auth import AgentActionError, current_principal, make_agent_router
 from backend.config import settings
 from backend.db.database import Database, get_db
 from backend.db.models import (
@@ -116,6 +115,7 @@ from backend.llm.generators import (
     translate_cached_block,
 )
 from backend.llm.providers import LLMError, LLMRouter, fetch_provider_models
+from backend.mcp import clients as mcp_clients
 from backend.rag.engine import HybridRAGEngine
 from backend.rag.indexer import index_status
 from backend.rag.local_models import MODELS, downloader
@@ -2222,44 +2222,69 @@ async def mcp_info() -> dict[str, Any]:
         MCP_TOOLS_MANIFEST,
     )
 
-    repo_root = str(Path(__file__).resolve().parent.parent.parent)
     http_url = f"http://{settings.host}:{settings.port}/mcp"
+    try:
+        entry: dict[str, Any] = mcp_clients.server_entry()
+        problem = ""
+    except AgentActionError as exc:
+        entry, problem = {}, f"{exc.message} {exc.suggested_fix}"
     return {
-        "server_name": "folia-local",
-        "protocol": "mcp-2.0",
+        "server_name": "folia",
         "tools": list(MCP_TOOLS_MANIFEST),
         "resources": list(MCP_RESOURCES_MANIFEST),
         "prompts": list(MCP_PROMPTS_MANIFEST),
         "streamable_http_url": http_url,
+        "problem": problem,
+        "config_snippet": {"mcpServers": {"folia": entry}} if entry else {},
         "http_config_snippet": {
             "mcpServers": {
-                "folia": {
-                    "url": http_url,
-                }
+                "folia": {"url": http_url, "headers": {"Authorization": "Bearer <TOKEN>"}},
             }
         },
-        "command": sys.executable,
-        "args": ["-m", "backend.mcp.server"],
-        "cwd": repo_root,
-        "cli_example": "uv run --project backend folia --agent-manifest",
-        "skill_path": f"{repo_root}/agent-kit/SKILL.md",
-        "config_snippet": {
-            "mcpServers": {
-                "folia": {
-                    "command": "uv",
-                    "args": [
-                        "run",
-                        "--project",
-                        f"{repo_root}/backend",
-                        "python",
-                        "-m",
-                        "backend.mcp.server",
-                    ],
-                    "env": {"FOLIA_DATA_DIR": str(settings.data_dir)},
-                }
-            }
-        },
+        # The extension carries the bridge program, which a source checkout may not have built.
+        "has_extension": mcp_clients.bridge_executable() is not None,
     }
+
+
+@router.get("/mcp/clients")
+def list_mcp_clients() -> dict[str, Any]:
+    """The agent apps that Folia can connect to, and whether each one is connected."""
+    return {"clients": mcp_clients.list_apps()}
+
+
+@router.put("/mcp/clients/{app_id}")
+def connect_mcp_client(app_id: str) -> dict[str, Any]:
+    return _change_mcp_client(mcp_clients.connect, app_id)
+
+
+@router.delete("/mcp/clients/{app_id}")
+def disconnect_mcp_client(app_id: str) -> dict[str, Any]:
+    return _change_mcp_client(mcp_clients.disconnect, app_id)
+
+
+def _change_mcp_client(change: Callable[[str], dict[str, Any]], app_id: str) -> dict[str, Any]:
+    try:
+        return change(app_id)
+    except AgentActionError as exc:
+        raise HTTPException(exc.http_status, f"{exc.message} {exc.suggested_fix}") from exc
+    except OSError as exc:
+        raise HTTPException(500, f"Could not write the app's configuration: {exc}") from exc
+
+
+@router.get("/mcp/bundle")
+def download_mcp_bundle() -> Response:
+    from backend.mcp.server import TOOLS
+
+    tools = [{"name": t.fn.__name__, "description": t.title} for t in TOOLS]
+    try:
+        data = mcp_clients.desktop_extension(tools)
+    except AgentActionError as exc:
+        raise HTTPException(exc.http_status, f"{exc.message} {exc.suggested_fix}") from exc
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": 'attachment; filename="folia.mcpb"'},
+    )
 
 
 # ---------- Studio 2.0: Artifact Library ----------
@@ -2357,7 +2382,6 @@ async def paper_algorithm_spec(
     payload: AlgorithmSpecRequest = AlgorithmSpecRequest(),
     repo: Repository = Depends(get_repo),
 ) -> dict[str, Any]:
-    from backend.agent.auth import AgentActionError
     from backend.agent.service import extract_algorithm_spec_for_paper
 
     paper = repo.get_paper(paper_id)

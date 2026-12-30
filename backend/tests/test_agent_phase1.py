@@ -201,9 +201,8 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
     proj_id, paper = _upload(client, tmp_path)
     paper_id = paper["id"]
 
-    # Info endpoint exposes MCP 2.0 metadata
+    # The settings screen reads this
     info = client.get("/api/mcp/info").json()
-    assert info["protocol"] == "mcp-2.0"
     assert info["streamable_http_url"].endswith("/mcp")
     assert "discover_literature" in info["tools"]
     assert "folia://projects" in info["resources"]
