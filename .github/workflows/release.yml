@@ -14,17 +14,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install backend build dependencies
+        run: uv sync --project backend --extra build
+      - name: Build standalone Python sidecar
+        run: uv run --project backend python scripts/build-sidecar.py --target x86_64-pc-windows-msvc
+      - name: Smoke-test standalone Python sidecar
+        shell: pwsh
+        run: |
+          $tmpData = Join-Path $env:RUNNER_TEMP "folia-sidecar-smoke"
+          New-Item -ItemType Directory -Force $tmpData | Out-Null
+          $env:FOLIA_DATA_DIR = $tmpData
+          $env:FOLIA_PORT = "8765"
+          $exe = Resolve-Path "src-tauri\binaries\folia-sidecar-x86_64-pc-windows-msvc.exe"
+          $proc = Start-Process -FilePath $exe -PassThru -NoNewWindow
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 3
+                if ($health.status -eq "ok" -and $health.sqlite_vec -eq $true) {
+                  Write-Host "Sidecar health OK: $($health | ConvertTo-Json -Compress)"
+                  $ok = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ok) { throw "Standalone sidecar failed health check" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              taskkill /F /T /PID $proc.Id | Out-Null
+            }
+            Remove-Item -Recurse -Force $tmpData -ErrorAction SilentlyContinue
+          }
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Folia ${{ github.ref_name }}"
-          releaseBody: "Local-first desktop IDE for academic and technical research."
+          releaseBody: |
+            Local-first, AI-native desktop IDE for academic and technical research.
+
+            **Downloads:**
+            - Windows standalone installers (`.exe` NSIS & `.msi`) with bundled Python sidecar (SQLite + `sqlite-vec` + PyMuPDF + MCP 2.0).
+            - macOS / Linux: run from source — see `docs/getting-started.md`.
           releaseDraft: false
           prerelease: false

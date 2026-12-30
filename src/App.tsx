@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Bot, Check, Compass, FileDown, Leaf, Moon, Search, Settings, Sun, X } from 'lucide-react';
+import { AlertCircle, Bot, Check, Compass, FileDown, Moon, Search, Settings, Sun, X } from 'lucide-react';
+import { FoliaMark } from './components/common/FoliaMark';
 import { CitationModal } from './components/common/CitationModal';
 import { CommandPalette } from './components/common/CommandPalette';
 import { SettingsModal } from './components/common/SettingsModal';
@@ -92,7 +93,7 @@ const TabBar: React.FC = () => {
     // The rule under the bar is an inset shadow, so the active tab paints over it without overflowing the strip.
     <header className="flex h-[42px] shrink-0 select-none items-stretch overflow-hidden bg-rail shadow-[inset_0_-1px_0_var(--line)]">
       <div className="flex w-11 shrink-0 items-center justify-center" title="Folia">
-        <Leaf className="size-[18px] text-accent" strokeWidth={2.2} />
+        <FoliaMark className="size-[22px]" />
       </div>
 
       <div ref={tabsRef} role="tablist" className="no-scrollbar flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden">

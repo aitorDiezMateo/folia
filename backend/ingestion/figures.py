@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pymupdf
 
-from backend.ingestion.parser import fix_mojibake
+from backend.ingestion.parser import PYMUPDF_LOCK, fix_mojibake
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +31,8 @@ _PADDING = 6
 _LABEL_REACH = 18
 _MAX_CAPTION_CHARS = 1500
 
-# MuPDF is not thread-safe; extraction runs in worker threads.
-_LOCK = threading.Lock()
+# MuPDF is not thread-safe; share the global parser lock across worker threads.
+_LOCK = PYMUPDF_LOCK
 
 
 @dataclass

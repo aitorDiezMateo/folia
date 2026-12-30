@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import shutil
+import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -81,6 +83,46 @@ _UNIFIED_WINDOW_RE = re.compile(
     r"^anthropic-ratelimit-unified-([a-z0-9_]+)-(utilization|reset|status)$"
 )
 _SECRET_RE = re.compile(r"\b(sk-|AIza)[A-Za-z0-9_\-*]{6,}")
+_ANTHROPIC_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_ANTHROPIC_MODELS_TTL = 600.0
+
+
+async def _resolve_anthropic_fallback_model(api_key: str, failed_model: str) -> str | None:
+    """Finds an available Anthropic model from `/v1/models` when the configured default returns 404."""
+    key = (api_key or "").strip()
+    if not key:
+        return None
+    cache_key = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    now = time.monotonic()
+    cached = _ANTHROPIC_MODELS_CACHE.get(cache_key)
+    ids: list[str]
+    if cached and cached[0] > now:
+        ids = cached[1]
+    else:
+        try:
+            items = await _get_items(
+                "https://api.anthropic.com/v1/models",
+                "data",
+                headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+                params={"limit": 1000},
+            )
+            ids = [str(m["id"]) for m in items if isinstance(m.get("id"), str) and m["id"].strip()]
+        except Exception:
+            return None
+        if not ids:
+            return None
+        _ANTHROPIC_MODELS_CACHE[cache_key] = (now + _ANTHROPIC_MODELS_TTL, ids)
+
+    candidates = [mid for mid in ids if mid != failed_model]
+    if not candidates:
+        return None
+    lower_failed = (failed_model or "").lower()
+    for tier in ("haiku", "sonnet", "opus"):
+        if tier in lower_failed:
+            hit = next((mid for mid in candidates if tier in mid.lower()), None)
+            if hit:
+                return hit
+    return next((mid for mid in candidates if "sonnet" in mid.lower()), candidates[0])
 
 
 class LLMError(RuntimeError):
@@ -542,19 +584,36 @@ class LLMRouter:
         payload["stream"] = True
         usage = usage if usage is not None else UsageInfo()
         finished = False
+        active_model = model
         def on_headers(received: Mapping[str, str]) -> None:
-            self._record_rate_limits("anthropic", model, received)
+            self._record_rate_limits("anthropic", active_model, received)
 
         try:
             lines = _stream_lines("anthropic", ANTHROPIC_URL, payload, headers, on_headers)
             try:
                 first = await anext(lines, None)
             except LLMError as exc:
-                if not _rejects_reasoning(exc.status, str(exc), payload):
+                if _rejects_reasoning(exc.status, str(exc), payload):
+                    _strip_reasoning(payload)
+                    lines = _stream_lines("anthropic", ANTHROPIC_URL, payload, headers, on_headers)
+                    first = await anext(lines, None)
+                elif exc.status == 404:
+                    fallback_model = await _resolve_anthropic_fallback_model(
+                        cfg.get("api_key", ""), active_model
+                    )
+                    if not fallback_model:
+                        raise
+                    active_model = fallback_model
+                    headers, payload = self._anthropic_request(
+                        cfg, active_model, system, prompt, image_base64,
+                        cached_context=cached_context, reasoning=reasoning,
+                    )
+                    payload["max_tokens"] = max_tokens
+                    payload["stream"] = True
+                    lines = _stream_lines("anthropic", ANTHROPIC_URL, payload, headers, on_headers)
+                    first = await anext(lines, None)
+                else:
                     raise
-                _strip_reasoning(payload)
-                lines = _stream_lines("anthropic", ANTHROPIC_URL, payload, headers, on_headers)
-                first = await anext(lines, None)
 
             async def all_lines() -> AsyncIterator[str]:
                 if first is not None:
@@ -587,7 +646,7 @@ class LLMRouter:
         finally:
             # Aborted and partial streams were billed too.
             self._record(
-                "anthropic", model, usage,
+                "anthropic", active_model, usage,
                 **(meta or {"profile": "balanced", "operation": "", "paper_id": ""}),
             )
 
@@ -887,8 +946,9 @@ class LLMRouter:
         cached_context: str | None = None,
         reasoning: ReasoningLevel = "low",
     ) -> LLMResponse:
+        active_model = model
         headers, payload = self._anthropic_request(
-            cfg, model, system, prompt, image_base64,
+            cfg, active_model, system, prompt, image_base64,
             cached_context=cached_context, reasoning=reasoning,
         )
         async with httpx.AsyncClient(timeout=180.0) as client:
@@ -896,12 +956,23 @@ class LLMRouter:
             if _rejects_reasoning(resp.status_code, resp.text, payload):
                 _strip_reasoning(payload)
                 resp = await client.post(ANTHROPIC_URL, headers=headers, json=payload)
-            self._record_rate_limits("anthropic", model, resp.headers)
+            elif resp.status_code == 404:
+                fallback_model = await _resolve_anthropic_fallback_model(
+                    cfg.get("api_key", ""), active_model
+                )
+                if fallback_model:
+                    active_model = fallback_model
+                    headers, payload = self._anthropic_request(
+                        cfg, active_model, system, prompt, image_base64,
+                        cached_context=cached_context, reasoning=reasoning,
+                    )
+                    resp = await client.post(ANTHROPIC_URL, headers=headers, json=payload)
+            self._record_rate_limits("anthropic", active_model, resp.headers)
             resp.raise_for_status()
             data = resp.json()
             parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
             return LLMResponse(
-                text="\n".join(parts), provider="anthropic", model=model,
+                text="\n".join(parts), provider="anthropic", model=active_model,
                 usage=_anthropic_usage(data.get("usage"), UsageInfo()),
             )
 

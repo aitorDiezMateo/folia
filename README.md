@@ -21,7 +21,7 @@ Folia combines a clean, distraction-free editorial reader with an interactive vi
 - **Editorial, Zero-Clutter UI** — Designed with calm typography, hairline dividers, continuous PDF scrolling, dark and light themes, and full **English / Spanish** (`EN / ES`) parity.
 - **Visual, AI-Native Reading** — Extracts original PDF figures with *"What to look for"* explanations, embeds interactive diagrams/charts/simulations directly into sections, and supports live `folia-flow`, `folia-chart`, and sandboxed `folia-anim` blocks in both Living Paper and Copilot.
 - **Cost & Rate-Limit Transparency** — Profile-based routing (`fast` / `balanced` / `frontier`), live provider model catalogs, Anthropic prompt caching, `Eco / Balanced / Auto` budget modes, local **Ollama** routing for free fast tasks, and a live **Usage & savings** panel.
-- **Zero-Hallucination Paper Discovery** — Federated search across **OpenAlex**, **Semantic Scholar**, **arXiv**, and **Crossref** with AI query planning, reranking, citation snowballing, and automatic legal Open Access PDF downloads (plus **Unpaywall** fallback).
+- **AI-Assisted Paper Discovery** — Federated search across **OpenAlex**, **Semantic Scholar**, **arXiv**, and **Crossref** with conceptual multi-facet planning, honest coverage verdicts (`high` / `partial` / `none`), gap notes, project-aware recommendations, simultaneous local library co-search, 1-click topic watchers, citation snowballing, and legal Open Access PDF downloads (plus **Unpaywall** fallback).
 - **Agent-First Infrastructure (Dual Human + Agent)** — Exposes a bimodal CLI (`folia --json`), **MCP 2.0** (Streamable HTTP `/mcp` + `stdio`, 15 tools, 7 resources, 4 prompts), `agent-kit/SKILL.md`, typed Python SDK, scoped bearer tokens with spend caps, an **Agent Hub** tab for headless runs/reviews/watchers, **Paper → Code** algorithm specs, and an **A2A** Agent Card (`/.well-known/agent.json`).
 
 ---
@@ -58,10 +58,10 @@ Turn any paper, section, figure, PDF capture, or group of papers into persistent
 
 ### 4. Discover — AI-Assisted Academic Search & Snowballing
 Find real, verified papers without hallucinated references:
-- **AI Search & Keyword Modes:** Write a natural-language question in English or Spanish (AI plans 1–3 crisp academic queries and reranks candidates with a one-sentence explanation of fit), switch to **Keyword**, or paste a DOI / arXiv ID directly.
+- **Conceptual AI Search & Honest Coverage:** Describe a research question or niche multi-concept idea in English or Spanish. Folia decomposes it into complementary queries, tags **Direct match** vs. **Related angle**, writes a grounded summary with an honest coverage verdict (**Strong** / **Partial** / **No direct match**), highlights missing gaps, suggests clickable follow-up queries, and lets you click **Watch this topic**.
+- **Project-Aware Recommendations & Local Co-Search:** Opening Discover shows **Recommended for `<Project>`** (24h cached by library fingerprint via Semantic Scholar Recommendations + OpenAlex + arXiv). Every search also runs zero-cost Hybrid RAG locally to surface **Already in your library** matches with 1-click PDF jump.
 - **Clear PDF Availability:** Every result flags **`PDF`** (direct legal OA download), **`OA · PDF?`** (Unpaywall lookup on import), or **`DOI`** (paywalled — imports verified metadata ready for **`Attach PDF`**).
 - **Citation Snowballing:** Jump into **Cited by** (OpenAlex sorted by citations), **References**, and **Related** with a navigable breadcrumb trail — accessible from Discover, the Library, and Living Paper.
-- **Landscape Synthesis & Caching:** On-demand Markdown synthesis grounded strictly in visible candidates, backed by SQLite caching (24h searches, 7d graphs & Unpaywall) and strict Semantic Scholar throttling (`≤ 1 req/s` + exponential backoff).
 
 ![Folia Discover in Light mode showing AI search plan and results](docs/screenshots/discover.png)
 
@@ -105,6 +105,9 @@ flowchart LR
 ---
 
 ## Quick Start
+
+### Desktop Installers (Windows)
+Download the latest standalone `.exe` (NSIS) or `.msi` installer from GitHub Releases — the Python sidecar is bundled inside (`%LOCALAPPDATA%\Folia` stores your local database, PDFs, and settings). On macOS and Linux, run from source below. See [`CHANGELOG.md`](CHANGELOG.md) for release notes.
 
 ### Prerequisites
 - **Node.js** ≥ 20 and `npm`

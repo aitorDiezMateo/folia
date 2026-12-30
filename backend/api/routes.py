@@ -245,7 +245,7 @@ async def _save_upload(repo: Repository, project_id: str, paper_id: str, file: U
     try:
         if b"%PDF" not in raw_bytes[:1024]:
             raise ValueError("missing PDF header")
-        parsed = parse_pdf(dest_path)
+        parsed = await asyncio.to_thread(parse_pdf, dest_path)
     except Exception as exc:
         dest_path.unlink(missing_ok=True)
         logger.warning("Rejected unreadable PDF upload: %s", exc)
@@ -312,7 +312,7 @@ async def _index_paper(
     return updated
 
 
-def _references_for(repo: Repository, paper: PaperOut) -> list[dict[str, Any]]:
+async def _references_for(repo: Repository, paper: PaperOut) -> list[dict[str, Any]]:
     """Stored references, extracted on demand for papers ingested before they were persisted."""
     stored = repo.get_references(paper.id)
     if stored is not None:
@@ -321,7 +321,7 @@ def _references_for(repo: Repository, paper: PaperOut) -> list[dict[str, Any]]:
     if METADATA_ONLY_TAG in paper.tags or not pdf_path.exists():
         return []
     try:
-        references = extract_references(pdf_path)
+        references = await asyncio.to_thread(extract_references, pdf_path)
     except Exception as exc:
         logger.warning("Reference extraction failed for %s: %s", paper.id, exc)
         return []
@@ -366,9 +366,33 @@ async def update_project(
 
 @router.delete("/projects/{project_id}")
 async def delete_project(project_id: str, repo: Repository = Depends(get_repo)) -> dict[str, bool]:
+    project = repo.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    papers = repo.list_papers(project_id=project_id)
     ok = repo.delete_project(project_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    data_root = repo.db.db_path.parent
+    for paper in papers:
+        shutil.rmtree(_figures_dir(repo, paper.id), ignore_errors=True)
+        if paper.file_path:
+            try:
+                Path(paper.file_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+    shutil.rmtree(data_root / "papers" / project_id, ignore_errors=True)
+
+    # Remove only Folia-managed .bib files inside <data_dir>/bib; never delete user-specified paths.
+    if project.bib_export_path:
+        managed_bib_dir = (data_root / "bib").resolve()
+        bib_path = Path(project.bib_export_path).resolve()
+        if bib_path.is_relative_to(managed_bib_dir):
+            try:
+                bib_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     return {"deleted": True}
 
 
@@ -579,7 +603,7 @@ async def import_paper_by_identifier(
     for url in pdf_urls:
         if await download_pdf(url, dest_path):
             try:
-                parsed = parse_pdf(dest_path)
+                parsed = await asyncio.to_thread(parse_pdf, dest_path)
                 break
             except Exception as exc:
                 logger.warning("Downloaded PDF could not be parsed: %s", exc)
@@ -589,7 +613,7 @@ async def import_paper_by_identifier(
                 continue
             if await download_pdf(url, dest_path):
                 try:
-                    parsed = parse_pdf(dest_path)
+                    parsed = await asyncio.to_thread(parse_pdf, dest_path)
                     break
                 except Exception as exc:
                     logger.warning("Unpaywall PDF could not be parsed: %s", exc)
@@ -786,7 +810,7 @@ async def list_paper_references(paper_id: str, repo: Repository = Depends(get_re
     paper = repo.get_paper(paper_id)
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-    return {"references": _references_for(repo, paper)}
+    return {"references": await _references_for(repo, paper)}
 
 
 @router.get("/papers/{paper_id}/suggested-questions")
@@ -897,7 +921,7 @@ async def get_inline_citation_card(
     lookup_text = query.strip()
     if ref_number is not None and not lookup_text:
         lookup_text = next(
-            (r["raw"] for r in _references_for(repo, paper) if r["number"] == ref_number), ""
+            (r["raw"] for r in await _references_for(repo, paper) if r["number"] == ref_number), ""
         )
     if ref_number is not None and not lookup_text:
         md = repo.get_paper_markdown(paper_id)

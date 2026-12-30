@@ -10,11 +10,13 @@ Click the **Discover** tab next to **Library** (or press `Ctrl+K` → **Discover
 
 1. **Choose a destination project** via **Import into** (top right).
 2. **Pick a search mode:**
-   - **AI Search** *(default)* — Write a natural-language question in English or Spanish (e.g. *"short-term load forecasting in commercial buildings with machine learning since 2022"*). Folia's `fast` model translates it into 1–3 concise academic queries, runs them across your selected sources, and reranks the top 20 real papers with a brief explanation of why each fits.
+   - **AI Search** *(default)* — Write a natural-language question or conceptual description in English or Spanish (e.g. *"Uso de agentes LLM para el mantenimiento de modelos de predicción a largo plazo"*). Folia's `fast` model decomposes it into core concepts and 1–3 complementary academic queries (exact intersection + adjacent angles), tags each result as **Direct match** or **Related angle**, and writes a grounded brief with an **honest coverage verdict** (`Strong coverage` / `Partial coverage` / `No direct match`), optional gap note, clickable follow-up queries, and a 1-click **Watch this topic** button.
    - **Keyword** — Runs your exact query directly against the selected APIs with zero LLM tokens spent. Clicking any executed query chip also re-runs it in Keyword mode.
    - **Direct DOI / arXiv ID** — Paste a DOI (`10.1016/...`) or arXiv ID (`1706.03762`) to jump straight to the exact record without running AI planning.
-3. **Filter & sort instantaneously:** Use the year presets (`Any` / `1y` / `3y` / `5y` / `From`), **PDF available only**, **Sort** (`Relevance`, `Most cited`, `Most recent`), and source toggles (**OpenAlex**, **Semantic Scholar**, **arXiv**). Filtering and sorting update visible results immediately; click **Re-run with filters** to fetch a fresh full page from the upstream APIs.
-4. **Landscape Synthesis (on demand):** Click **Synthesize results** to generate a grounded Markdown overview covering dominant methods, foundational vs. recent papers, and open research gaps.
+3. **Project-aware recommendations:** Before you type a search, Discover shows **Recommended for `<Project>`** — powered by Semantic Scholar multi-paper recommendations, OpenAlex citations, and thematic search, cached for 24h per project library fingerprint and tailored with 4 clickable exploration prompts. Blank starter projects show default examples without spending API quota.
+4. **Simultaneous local library co-search:** Every Discover search also runs zero-cost Hybrid RAG locally in parallel, surfacing **Already in your library (N)** matches (excluding `References` noise and deduplicated by title) with 1-click **Open** directly to the matching PDF page.
+5. **Filter & sort instantaneously:** Use the year presets (`Any` / `1y` / `3y` / `5y` / `From`), **PDF available only**, **Sort** (`Relevance`, `Most cited`, `Most recent`), and source toggles (**OpenAlex**, **Semantic Scholar**, **arXiv**). Filtering and sorting update visible results immediately; click **Re-run with filters** to fetch a fresh full page from the upstream APIs.
+6. **Landscape Synthesis (on demand):** Click **Synthesize results** to generate a grounded Markdown overview covering dominant methods, foundational vs. recent papers, and open research gaps.
 
 ---
 

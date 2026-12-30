@@ -738,7 +738,7 @@ async def lookup_crossref_doi(
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(
                 f"https://api.crossref.org/works/{norm}",
-                headers={"User-Agent": f"FoliaResearchIDE/0.1 (mailto:{mailto})"},
+                headers={"User-Agent": f"FoliaResearchIDE/1.0 (mailto:{mailto})"},
             )
     except Exception:
         return None

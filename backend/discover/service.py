@@ -1181,7 +1181,7 @@ async def import_discover_candidate(
     for url, label in ordered_urls:
         if await download_pdf(url, dest_path):
             try:
-                parsed = parse_pdf(dest_path)
+                parsed = await asyncio.to_thread(parse_pdf, dest_path)
                 pdf_source = label
                 break
             except Exception as exc:
@@ -1197,7 +1197,7 @@ async def import_discover_candidate(
             seen_urls.add(url)
             if await download_pdf(url, dest_path):
                 try:
-                    parsed = parse_pdf(dest_path)
+                    parsed = await asyncio.to_thread(parse_pdf, dest_path)
                     pdf_source = "unpaywall"
                     break
                 except Exception as exc:

@@ -1,6 +1,6 @@
 [project]
 name = "folia-backend"
-version = "0.1.0"
+version = "1.0.0"
 description = "Folia local-first FastAPI sidecar for PDF parsing, Hybrid RAG, LLM orchestration, and MCP"
 requires-python = ">=3.11,<3.14"
 dependencies = [
@@ -27,6 +27,9 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
     "ruff>=0.9.0",
+]
+build = [
+    "pyinstaller>=6.11.0",
 ]
 litellm = [
     "litellm>=1.60.0",

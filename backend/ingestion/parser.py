@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +11,9 @@ from typing import Any
 import pymupdf
 
 logger = logging.getLogger(__name__)
+
+# MuPDF is not thread-safe; share this lock across parsing, references, and figure extraction.
+PYMUPDF_LOCK = threading.RLock()
 
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)")
 PLACEHOLDER_DOI_RE = re.compile(r"x{4,}|0000", re.IGNORECASE)
@@ -901,7 +905,7 @@ def _before_references(text: str) -> str:
 
 def parse_pdf(pdf_path: Path) -> ParsedDocument:
     pdf_path = Path(pdf_path)
-    with pymupdf.open(str(pdf_path)) as doc:
+    with PYMUPDF_LOCK, pymupdf.open(str(pdf_path)) as doc:
         meta = doc.metadata or {}
         head_text = [_clean_text(doc[i].get_text("text") or "") for i in range(min(2, len(doc)))]
         layout = _read_layout(doc)
@@ -960,6 +964,6 @@ def parse_pdf(pdf_path: Path) -> ParsedDocument:
 
 def extract_references(pdf_path: Path) -> list[dict[str, Any]]:
     """References only (no Markdown rendering); used to backfill papers parsed before."""
-    with pymupdf.open(str(pdf_path)) as doc:
+    with PYMUPDF_LOCK, pymupdf.open(str(pdf_path)) as doc:
         ordered = _reading_order(_read_layout(doc))
     return _layout_references(ordered, _build_vocab([ln.text for ln in ordered]))

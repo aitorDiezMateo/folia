@@ -230,6 +230,7 @@ dist/
 # Tauri / Rust
 src-tauri/target/
 src-tauri/gen/
+src-tauri/binaries/
 
 # Local Folia workspace data
 .folia/

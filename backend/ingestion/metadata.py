@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import re
+import socket
 import xml.etree.ElementTree as ET
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -76,7 +80,7 @@ async def fetch_crossref(doi: str, email: str = "") -> dict[str, Any] | None:
         async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.get(
                 f"https://api.crossref.org/works/{doi}",
-                headers={"User-Agent": f"FoliaResearchIDE/0.1 (mailto:{mailto})"},
+                headers={"User-Agent": f"FoliaResearchIDE/1.0 (mailto:{mailto})"},
             )
             if resp.status_code != 200:
                 return None
@@ -197,24 +201,84 @@ async def fetch_semantic_scholar_paper(paper_ref: str, api_key: str = "") -> dic
         return None
 
 
-async def download_pdf(url: str, target: Path) -> bool:
-    """Saves ``url`` to ``target`` only if it really is a PDF of reasonable size."""
-    if not url.lower().startswith(("http://", "https://")):
+_BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
+_MAX_PDF_REDIRECTS = 5
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+def _is_public_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return not (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
+
+
+async def is_safe_public_url(url: str) -> bool:
+    """Reject non-HTTP schemes, local/internal hostnames, and private/loopback/metadata IPs."""
+    try:
+        parsed = urlparse((url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in ("localhost", "0.0.0.0") or host.endswith(_BLOCKED_HOST_SUFFIXES):
         return False
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-            async with client.stream("GET", url) as resp:
-                if resp.status_code != 200:
-                    return False
-                data = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_PDF_BYTES or (len(data) >= 4 and data[:4] != b"%PDF"):
-                        return False
-        if data[:4] != b"%PDF":
+        ip = ipaddress.ip_address(host)
+        return _is_public_ip(ip)
+    except ValueError:
+        pass
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        raw_ip = info[4][0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError:
             return False
-        target.write_bytes(bytes(data))
-        return True
+        if not _is_public_ip(ip):
+            return False
+    return True
+
+
+async def download_pdf(url: str, target: Path) -> bool:
+    """Saves ``url`` to ``target`` only if it is a public HTTP(S) PDF of reasonable size."""
+    current_url = (url or "").strip()
+    if not current_url.lower().startswith(("http://", "https://")):
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            for _ in range(_MAX_PDF_REDIRECTS + 1):
+                if not await is_safe_public_url(current_url):
+                    return False
+                async with client.stream("GET", current_url) as resp:
+                    if resp.status_code in _REDIRECT_STATUSES:
+                        location = (resp.headers.get("location") or "").strip()
+                        if not location:
+                            return False
+                        current_url = urljoin(current_url, location)
+                        continue
+                    if resp.status_code != 200:
+                        return False
+                    data = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        data.extend(chunk)
+                        if len(data) > MAX_PDF_BYTES or (len(data) >= 4 and data[:4] != b"%PDF"):
+                            return False
+                    if data[:4] != b"%PDF":
+                        return False
+                    target.write_bytes(bytes(data))
+                    return True
+        return False
     except Exception:
         return False
 

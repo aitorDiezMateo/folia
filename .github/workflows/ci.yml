@@ -42,6 +42,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Create sidecar placeholder for cargo check
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
+          New-Item -ItemType File -Force src-tauri/binaries/folia-sidecar-x86_64-pc-windows-msvc.exe | Out-Null
       - name: Cargo check
         working-directory: src-tauri
         run: cargo check

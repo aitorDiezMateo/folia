@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17233A"/>
+      <stop offset="52%" stop-color="#0E1729"/>
+      <stop offset="100%" stop-color="#090E1A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(152 128) rotate(42) scale(360 320)">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#1D4ED8" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#090E1A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.45"/>
+      <stop offset="45%" stop-color="#3B82F6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="page" x1="128" y1="108" x2="296" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#E8EEF7"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="392" y1="112" x2="148" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="42%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="leafHighlight" x1="384" y1="116" x2="210" y2="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="vein" x1="142" y1="378" x2="322" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="336" y1="312" x2="396" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Editorial Obsidian Squircle -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#glow)"/>
+  <rect x="20" y="20" width="472" height="472" rx="108" stroke="url(#rim)" stroke-width="5"/>
+
+  <!-- Back Manuscript Folio Sheet -->
+  <path d="M136 146C136 126.118 152.118 110 172 110H270C278 110 285 113 290 119L324 153C329 158 332 165 332 173V272C332 326 286 368 228 368H172C152.118 368 136 351.882 136 332V146Z" fill="url(#page)"/>
+  <!-- Folded corner accent on manuscript -->
+  <path d="M276 112V150C276 158.837 283.163 166 292 166H330L276 112Z" fill="#CBD5E1"/>
+  <!-- Subtle editorial text lines on back sheet -->
+  <rect x="168" y="164" width="76" height="12" rx="6" fill="#94A3B8" fill-opacity="0.45"/>
+  <rect x="168" y="194" width="96" height="12" rx="6" fill="#94A3B8" fill-opacity="0.32"/>
+
+  <!-- Soft shadow cast by living leaf onto page -->
+  <path d="M158 370C146 312 164 236 226 184C272 146 332 128 386 122C384 188 366 254 316 306C268 356 206 376 158 370Z" fill="#090E1A" fill-opacity="0.28" transform="translate(-8 12)"/>
+
+  <!-- Front Sculpted Living Leaf-Folio -->
+  <path d="M152 362C140 302 162 224 224 172C274 130 334 114 394 110C392 178 372 248 320 302C270 354 206 372 152 362Z" fill="url(#leaf)"/>
+  <path d="M224 172C274 130 334 114 394 110C382 162 356 210 318 248C262 238 228 214 224 172Z" fill="url(#leafHighlight)"/>
+
+  <!-- Central Quill/Leaf Midrib & Vein -->
+  <path d="M126 392C168 344 218 290 316 196" stroke="url(#vein)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M224 286C230 254 240 232 258 212" stroke="url(#vein)" stroke-width="13" stroke-linecap="round" stroke-opacity="0.88"/>
+  <path d="M262 248C290 242 312 232 332 216" stroke="url(#vein)" stroke-width="13" stroke-linecap="round" stroke-opacity="0.88"/>
+
+  <!-- Editorial Discovery Spark (Warm Amber-Gold) -->
+  <path d="M366 304C368 328 374 334 398 336C374 338 368 344 366 368C364 344 358 338 334 336C358 334 364 328 366 304Z" fill="url(#spark)"/>
+</svg>
