@@ -51,10 +51,8 @@ def shares_author(given: list[str], found: list[str]) -> bool:
 def work_key(item: dict[str, Any]) -> str:
     """One key per work, whichever source describes it."""
     if doi := normalize_doi(item.get("doi")):
-        if match := re.match(r"10\.48550/arxiv\.(.+)", doi, re.IGNORECASE):
-            return f"arxiv:{normalize_arxiv_id(match.group(1))}"
         return f"doi:{doi}"
-    if arxiv_id := normalize_arxiv_id(item.get("arxiv_id")):
+    if arxiv_id := normalize_arxiv_id(item.get("arxiv_id")) or normalize_arxiv_id(item.get("doi")):
         return f"arxiv:{arxiv_id}"
     title = fold(str(item.get("title") or ""))
     return f"title:{title[:200]}" if title else ""

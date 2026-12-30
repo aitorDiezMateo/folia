@@ -245,7 +245,7 @@ async def check_papers(repo: Repository, papers: list[PaperOut]) -> int:
         for paper in papers:
             answered = paper.id not in arxiv_ids or arxiv_ids[paper.id] in versions
             doi = normalize_doi(paper.doi)
-            if doi and "10.48550/arxiv" not in doi.lower():
+            if doi:
                 try:
                     notices = await _crossref_notices(client, doi, email)
                 except httpx.HTTPError:

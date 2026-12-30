@@ -88,7 +88,9 @@ def parse_bibtex(text: str) -> list[dict[str, Any]]:
                 "authors": [a.strip() for a in re.split(r"\s+and\s+", fields.get("author", "")) if a.strip()],
                 "year": int(year.group(1)) if year else None,
                 "doi": normalize_doi(fields.get("doi") or ""),
-                "arxiv_id": normalize_arxiv_id(eprint) or _find_arxiv(fields.get("journal", "")),
+                "arxiv_id": normalize_arxiv_id(eprint)
+                or normalize_arxiv_id(fields.get("doi"))
+                or _find_arxiv(fields.get("journal", "")),
                 "raw": "",
             }
         )
@@ -244,14 +246,11 @@ def _differences(ref: dict[str, Any], record: dict[str, Any]) -> list[dict[str, 
 
 
 async def _by_identifier(look: _Lookup, ref: dict[str, Any]) -> dict[str, Any] | None:
-    if ref["doi"] and "10.48550/arxiv" not in ref["doi"].lower():
+    if ref["doi"]:
         msg = await look.crossref(f"works/{ref['doi']}")
         return crossref_record(msg) if msg else await look.registered_elsewhere(ref["doi"])
-    arxiv_id = ref["arxiv_id"] or normalize_arxiv_id(ref["doi"].split("/", 1)[-1].replace("arxiv.", ""))
-    if not arxiv_id:
-        return None
     try:
-        items = await search_arxiv(arxiv_id, limit=1, timeout=15.0)
+        items = await search_arxiv(ref["arxiv_id"], limit=1, timeout=15.0)
     except SourceError as exc:
         raise _Unreachable(exc.message) from exc
     if not items:

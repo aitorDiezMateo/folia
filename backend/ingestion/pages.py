@@ -77,15 +77,21 @@ class PageIndex:
             return None
         step = max(_PROBE, len(text) // 12)
         probes = [text[i : i + _PROBE] for i in range(0, max(1, len(text) - _PROBE + 1), step)]
+        probes.append(text[-_PROBE:])
         for lo, hi in ((page_start, page_end), (page_start - 1, page_end + 1), (None, None)):
-            hits = [p for p in (self._find(probe, lo, hi) for probe in probes) if p >= 0]
+            found = [(self._find(probe, lo, hi), len(probe)) for probe in probes]
+            hits = [at for at, _ in found if at >= 0]
             # A lone match among many probes is a repeated phrase, not the passage.
             if hits and len(hits) >= max(1, len(probes) // 4):
                 pages = sorted(self._page_at(h) for h in hits)
                 first = pages[0]
                 if len(pages) > 4 and pages.count(first) == 1:
                     first = pages[1]
-                return self.numbers[first], self.numbers[pages[-1]]
+                # The closing words tell where it ends; a repeated phrase may sit further on.
+                tail, size = found[-1]
+                last = self._page_at(tail + size - 1) if tail >= 0 else pages[-1]
+                last = last if first <= last <= pages[-1] + 1 else pages[-1]
+                return self.numbers[first], self.numbers[last]
         return None
 
     def find_quote(self, quote: str) -> QuoteMatch | None:
