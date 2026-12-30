@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import platform
 import subprocess
 import sys
@@ -61,8 +62,18 @@ def main() -> int:
         str(WORK_DIR),
         "--paths",
         str(REPO_ROOT),
+        "--add-data",
+        f"{REPO_ROOT / 'backend' / 'mcp' / 'icon.png'}{os.pathsep}backend/mcp",
         "--collect-all",
-        "sqlite_vec",
+        "onnxruntime",
+        "--collect-all",
+        "tokenizers",
+        "--exclude-module",
+        "onnxruntime.quantization",
+        "--exclude-module",
+        "onnxruntime.transformers",
+        "--exclude-module",
+        "onnxruntime.tools",
         "--collect-all",
         "pymupdf",
         "--collect-all",
@@ -107,6 +118,10 @@ def main() -> int:
         "backend.agent.a2a",
         "--hidden-import",
         "backend.mcp.server",
+        "--collect-submodules",
+        "backend.research",
+        "--collect-submodules",
+        "backend.rag",
         str(ENTRY_SCRIPT),
     ]
     print(f"Building sidecar: {name}")

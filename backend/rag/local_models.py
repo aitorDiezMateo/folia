@@ -184,14 +184,16 @@ class ModelDownloader:
             "error": self.error,
         }
 
-    def download(self, model_id: str, on_done: Callable[[], None] | None = None) -> None:
+    def download(
+        self, model_id: str, on_done: Callable[[], None] | None = None, root: Path | None = None
+    ) -> None:
         spec = MODELS[model_id]
         with self._lock:
             if self.running:
                 return
             self.running, self.error, self.model_id = True, "", model_id
             self.done_bytes, self.total_bytes = 0, spec.size_bytes
-        folder = settings.data_dir / "models" / spec.id
+        folder = (root or settings.data_dir / "models") / spec.id
         try:
             folder.mkdir(parents=True, exist_ok=True)
             with httpx.Client(follow_redirects=True, timeout=60.0) as client:

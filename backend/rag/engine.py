@@ -40,7 +40,9 @@ TOPIC_PALETTE = ["#0A84FF", "#30D158", "#FF9F0A", "#BF5AF2", "#FF375F", "#64D2FF
 #: Chosen on NFCorpus, ClimateFEVER, NQ, HotpotQA and QASPER dev; see docs/search-benchmarks.md.
 FULLTEXT_WEIGHT = 3.0
 #: Cosine similarity from which a passage is clearly / possibly about the query, per model.
-RELEVANCE = {"local:embeddinggemma-2": (0.45, 0.30), "local:bekko-a8m": (0.50, 0.35)}
+#: "high" is what a library about something else almost never reaches, and "medium" what nine in ten
+#: right answers do (ClimateFEVER and NFCorpus, English and Spanish).
+RELEVANCE = {"local:embeddinggemma-2": (0.71, 0.64), "local:bekko-a8m": (0.42, 0.31)}
 _DEFAULT_RELEVANCE = (0.55, 0.40)
 _CANDIDATES = 200
 _MIN_SPREAD = 0.03

@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - name: Install backend build dependencies
         run: uv sync --project backend --extra build
+      - name: Fetch the search model that ships with the installer
+        run: uv run --project backend python scripts/fetch-model.py
       - name: Build standalone Python sidecar
         run: uv run --project backend python scripts/build-sidecar.py --target x86_64-pc-windows-msvc
       - name: Smoke-test standalone Python sidecar
@@ -41,8 +43,10 @@ jobs:
               Start-Sleep -Seconds 1
               try {
                 $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 3
-                if ($health.status -eq "ok" -and $health.sqlite_vec -eq $true) {
+                if ($health.status -eq "ok") {
                   Write-Host "Sidecar health OK: $($health | ConvertTo-Json -Compress)"
+                  $search = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/search/index" -TimeoutSec 60
+                  Write-Host "Search: $($search | ConvertTo-Json -Compress -Depth 5)"
                   $ok = $true
                   break
                 }
@@ -59,13 +63,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          args: --config src-tauri/tauri.bundle.conf.json
           tagName: ${{ github.ref_name }}
           releaseName: "Folia ${{ github.ref_name }}"
           releaseBody: |
             Local-first, AI-native desktop IDE for academic and technical research.
 
             **Downloads:**
-            - Windows standalone installers (`.exe` NSIS & `.msi`) with bundled Python sidecar (SQLite + `sqlite-vec` + PyMuPDF + MCP 2.0).
+            - Windows standalone installers (`.exe` NSIS & `.msi`) with bundled Python sidecar (search, PDF parsing and agent tools) and the search model.
             - macOS / Linux: run from source — see `docs/getting-started.md`.
           releaseDraft: false
           prerelease: false

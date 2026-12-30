@@ -8,7 +8,8 @@ throwaway library. Your own library is never opened.
 Suites
   ci        300-document sample of SciFact, English and Spanish. A few minutes; fails on big drops.
   heldout   SciFact (300 claims, 5,183 abstracts), SCIDOCS EN/ES, SciFact ES and QASPER test.
-            None of them was used to choose the model, the passage size or the ranking weights.
+            None of them set a parameter. Only QASPER test was never looked at while choosing
+            the model (see docs/search-benchmarks.md).
 """
 
 from __future__ import annotations
