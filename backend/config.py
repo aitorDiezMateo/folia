@@ -26,7 +26,6 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default_factory=_default_data_dir)
     host: str = "127.0.0.1"
     port: int = 8765
-    embedding_dim: int = 384
 
     @property
     def db_path(self) -> Path:

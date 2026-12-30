@@ -20,7 +20,6 @@ from backend.discover.service import (
 )
 from backend.discover.service import explore_graph as discover_explore_graph
 from backend.discover.service import search_papers as discover_search_papers
-from backend.ingestion.chunker import chunk_paper_sections
 from backend.ingestion.figures import extract_paper_figures
 from backend.ingestion.metadata import (
     _make_citekey,
@@ -618,10 +617,7 @@ async def import_paper_smart(
         )
         repo.replace_sections(paper.id, parsed.sections)
         repo.set_references(paper.id, parsed.references)
-        chunks = chunk_paper_sections(
-            paper_id=paper.id, paper_title=paper.title, year=paper.year, sections=parsed.sections
-        )
-        await rag.index_paper(paper.id, chunks)
+        await rag.index_paper(paper, parsed.sections)
         sync_project_bib(project, repo.list_papers(project_id=project_id))
         if parse_figures:
             await inspect_paper_figure(repo, paper.id)
@@ -703,10 +699,7 @@ async def import_paper_smart(
     ) -> PaperOut:
         r.replace_sections(p.id, sections)
         r.set_references(p.id, references)
-        chunks = chunk_paper_sections(
-            paper_id=p.id, paper_title=p.title, year=p.year, sections=sections
-        )
-        await engine.index_paper(p.id, chunks)
+        await engine.index_paper(p, sections)
         proj = r.get_project(p.project_id)
         if proj:
             sync_project_bib(proj, r.list_papers(project_id=p.project_id))

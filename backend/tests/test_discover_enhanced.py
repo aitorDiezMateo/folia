@@ -27,7 +27,7 @@ from backend.main import create_app
 
 @pytest.fixture()
 def db(tmp_path: Path) -> Database:
-    instance = Database(tmp_path / "discover_enhanced_test.db", embedding_dim=384)
+    instance = Database(tmp_path / "discover_enhanced_test.db")
     set_db(instance)
     return instance
 

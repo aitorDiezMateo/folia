@@ -239,3 +239,6 @@ SAMPLE_PAPERS/
 *.db
 *.db-shm
 *.db-wal
+
+# Public test sets downloaded by backend/evals
+backend/evals/.cache/

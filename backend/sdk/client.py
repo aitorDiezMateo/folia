@@ -229,7 +229,7 @@ class LocalFoliaClient:
 
     def __init__(self, db_path: Path | str | None = None, *, actor_name: str = "python-sdk") -> None:
         path = Path(db_path) if db_path else settings.db_path
-        self.db = Database(path, settings.embedding_dim)
+        self.db = Database(path)
         self.repo = Repository(self.db)
         self.rag = HybridRAGEngine(self.db, self.repo)
         self.principal = AgentPrincipal(actor_type="agent", name=actor_name, scopes=ALL_LOCAL_SCOPES)

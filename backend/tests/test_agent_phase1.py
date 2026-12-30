@@ -25,7 +25,7 @@ from backend.main import create_app
 
 @pytest.fixture()
 def db(tmp_path: Path) -> Database:
-    inst = Database(tmp_path / "folia.db", embedding_dim=384)
+    inst = Database(tmp_path / "folia.db")
     set_db(inst)
     return inst
 

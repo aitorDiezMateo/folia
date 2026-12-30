@@ -32,6 +32,7 @@ from backend.config import settings
 from backend.db.database import get_db
 from backend.db.repositories import Repository
 from backend.mcp.server import build_mcp_server
+from backend.rag.indexer import worker as index_worker
 
 ALLOWED_ORIGINS = [
     "http://localhost:1420",
@@ -107,19 +108,19 @@ def create_app() -> FastAPI:
         settings.ensure_dirs()
         db = get_db()
         Repository(db).recover_interrupted_runs()
-        scheduler_task: asyncio.Task[None] | None = None
+        background: list[asyncio.Task[None]] = []
         if not os.environ.get("PYTEST_CURRENT_TEST"):
-            scheduler_task = asyncio.create_task(watcher_scheduler_loop(db, get_run_engine(db)))
+            background = [
+                asyncio.create_task(watcher_scheduler_loop(db, get_run_engine(db))),
+                asyncio.create_task(index_worker.run(db)),
+            ]
         try:
             async with mcp_server.session_manager.run():
                 yield
         finally:
-            if scheduler_task:
-                scheduler_task.cancel()
-                try:
-                    await scheduler_task
-                except asyncio.CancelledError:
-                    pass
+            for task in background:
+                task.cancel()
+            await asyncio.gather(*background, return_exceptions=True)
 
     app = FastAPI(
         title="Folia Research IDE Sidecar",

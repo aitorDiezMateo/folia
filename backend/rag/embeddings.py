@@ -1,113 +1,118 @@
 from __future__ import annotations
 
-import hashlib
-import math
-import re
+import asyncio
+import logging
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 import numpy as np
 
-TOKEN_RE = re.compile(r"[a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ_]+")
+from backend.rag.local_models import (
+    DEFAULT_MODEL,
+    MODELS,
+    ModelUnavailable,
+    get_embedder,
+    model_dir,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class EmbeddingStatus:
+    provider: str
+    #: Stored with every vector, so vectors of two models are never compared.
+    model_key: str
+    ready: bool
+    reason: str = ""
+
+
+def _unit(vec: np.ndarray) -> np.ndarray:
+    vec = np.asarray(vec, dtype=np.float32)
+    norm = float(np.linalg.norm(vec))
+    return vec / norm if norm > 1e-8 else vec
 
 
 class EmbeddingService:
-    """Bilingual local-first embedding service supporting Ollama, OpenAI, and deterministic local hashing."""
+    """Turns text into vectors with the configured model.
 
-    def __init__(self, dim: int = 384) -> None:
-        self.dim = dim
+    There is no substitute when the model is missing: callers get ``ModelUnavailable`` and search
+    falls back to full-text matching, which ranks better than vectors without meaning.
+    """
 
-    def _hash_embed(self, text: str) -> np.ndarray:
-        vec = np.zeros(self.dim, dtype=np.float32)
-        lowered = text.lower()
-        tokens = TOKEN_RE.findall(lowered)
-        if not tokens:
-            return vec
-
-        # Word unigrams + bigrams + character 3-grams for cross-lingual/morphological resilience
-        features: list[tuple[str, float]] = []
-        for tok in tokens:
-            features.append((f"w:{tok}", 1.5))
-            if len(tok) >= 4:
-                for i in range(len(tok) - 2):
-                    features.append((f"c:{tok[i : i + 3]}", 0.35))
-        for i in range(len(tokens) - 1):
-            features.append((f"b:{tokens[i]}_{tokens[i + 1]}", 1.1))
-
-        for feat, weight in features:
-            digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
-            idx = int.from_bytes(digest[:4], "little") % self.dim
-            sign = 1.0 if (digest[4] & 1) == 0 else -1.0
-            vec[idx] += sign * weight
-
-        norm = float(np.linalg.norm(vec))
-        if norm > 1e-8:
-            vec /= norm
-        return vec
-
-    def _fit_dim(self, arr: np.ndarray) -> np.ndarray:
-        if arr.shape[0] == self.dim:
-            norm = float(np.linalg.norm(arr))
-            return arr / norm if norm > 1e-8 else arr
-        if arr.shape[0] > self.dim:
-            out = arr[: self.dim].astype(np.float32)
-        else:
-            out = np.zeros(self.dim, dtype=np.float32)
-            out[: arr.shape[0]] = arr.astype(np.float32)
-        norm = float(np.linalg.norm(out))
-        return out / norm if norm > 1e-8 else out
-
-    async def embed_text(self, text: str, app_settings: dict[str, Any] | None = None) -> np.ndarray:
+    def status(self, app_settings: dict[str, Any] | None = None) -> EmbeddingStatus:
         cfg = app_settings or {}
-        emb_cfg = cfg.get("embeddings") or {}
-        provider = emb_cfg.get("provider", "local_hash")
+        emb = cfg.get("embeddings") or {}
         providers = cfg.get("providers") or {}
-
+        provider = str(emb.get("provider") or "local")
+        model = str(emb.get("model") or "")
+        if provider == "none":
+            return EmbeddingStatus("none", "", False, "disabled")
         if provider == "ollama":
-            ollama_cfg = providers.get("ollama") or {}
-            base_url = (ollama_cfg.get("base_url") or "http://127.0.0.1:11434").rstrip("/")
-            model = emb_cfg.get("model") or ollama_cfg.get("embedding_model") or "nomic-embed-text"
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(
-                        f"{base_url}/api/embeddings",
-                        json={"model": model, "prompt": text[:6000]},
-                    )
-                    if resp.status_code == 200:
-                        emb = resp.json().get("embedding")
-                        if emb:
-                            return self._fit_dim(np.array(emb, dtype=np.float32))
-            except Exception:
-                pass
-
+            model = model or (providers.get("ollama") or {}).get("embedding_model") or "nomic-embed-text"
+            return EmbeddingStatus("ollama", f"ollama:{model}", True)
         if provider == "openai":
-            oa_cfg = providers.get("openai") or {}
-            api_key = oa_cfg.get("api_key") or ""
-            base_url = (oa_cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
-            if api_key:
-                try:
-                    async with httpx.AsyncClient(timeout=10.0) as client:
-                        resp = await client.post(
-                            f"{base_url}/embeddings",
-                            headers={"Authorization": f"Bearer {api_key}"},
-                            json={"model": emb_cfg.get("model") or "text-embedding-3-small", "input": text[:6000]},
-                        )
-                        if resp.status_code == 200:
-                            data = resp.json().get("data") or []
-                            if data:
-                                return self._fit_dim(np.array(data[0]["embedding"], dtype=np.float32))
-                except Exception:
-                    pass
+            model = model or "text-embedding-3-small"
+            has_key = bool((providers.get("openai") or {}).get("api_key"))
+            return EmbeddingStatus(
+                "openai", f"openai:{model}", has_key, "" if has_key else "missing_api_key"
+            )
+        model = model if model in MODELS else DEFAULT_MODEL
+        ready = model_dir(model) is not None
+        return EmbeddingStatus("local", f"local:{model}", ready, "" if ready else "not_installed")
 
-        return self._hash_embed(text)
+    async def embed_documents(
+        self, texts: list[str], app_settings: dict[str, Any] | None = None
+    ) -> np.ndarray:
+        return await self._embed(texts, app_settings, query=False)
 
-    async def embed_batch(self, texts: list[str], app_settings: dict[str, Any] | None = None) -> list[np.ndarray]:
-        return [await self.embed_text(t, app_settings) for t in texts]
+    async def embed_query(self, text: str, app_settings: dict[str, Any] | None = None) -> np.ndarray:
+        return (await self._embed([text], app_settings, query=True))[0]
+
+    async def _embed(
+        self, texts: list[str], app_settings: dict[str, Any] | None, *, query: bool
+    ) -> np.ndarray:
+        status = self.status(app_settings)
+        if not status.ready:
+            raise ModelUnavailable(status.reason)
+        model = status.model_key.split(":", 1)[1]
+        if status.provider == "local":
+            return await asyncio.to_thread(get_embedder(model).embed, texts, query=query)
+        providers = (app_settings or {}).get("providers") or {}
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                if status.provider == "ollama":
+                    vectors = await self._ollama(client, providers, model, texts)
+                else:
+                    vectors = await self._openai(client, providers, model, texts)
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+            raise ModelUnavailable(f"{status.provider}: {exc}") from exc
+        if len(vectors) != len(texts):
+            raise ModelUnavailable(f"{status.provider} returned {len(vectors)} of {len(texts)} vectors")
+        return np.stack([_unit(np.asarray(v)) for v in vectors])
 
     @staticmethod
-    def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-        denom = float(np.linalg.norm(a) * np.linalg.norm(b))
-        if denom < 1e-9:
-            return 0.0
-        val = float(np.dot(a, b) / denom)
-        return 0.0 if math.isnan(val) else val
+    async def _ollama(
+        client: httpx.AsyncClient, providers: dict[str, Any], model: str, texts: list[str]
+    ) -> list[list[float]]:
+        cfg = providers.get("ollama") or {}
+        base_url = (cfg.get("base_url") or "http://127.0.0.1:11434").rstrip("/")
+        resp = await client.post(f"{base_url}/api/embed", json={"model": model, "input": texts})
+        resp.raise_for_status()
+        return resp.json()["embeddings"]
+
+    @staticmethod
+    async def _openai(
+        client: httpx.AsyncClient, providers: dict[str, Any], model: str, texts: list[str]
+    ) -> list[list[float]]:
+        cfg = providers.get("openai") or {}
+        base_url = (cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+        resp = await client.post(
+            f"{base_url}/embeddings",
+            headers={"Authorization": f"Bearer {cfg.get('api_key') or ''}"},
+            json={"model": model, "input": texts},
+        )
+        resp.raise_for_status()
+        rows = sorted(resp.json()["data"], key=lambda d: d["index"])
+        return [r["embedding"] for r in rows]

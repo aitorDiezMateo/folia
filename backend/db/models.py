@@ -210,8 +210,13 @@ class SearchHit(BaseModel):
     section_title: str
     chunk_type: str
     content: str
+    #: 0..1; orders the results of one search. Use ``relevance`` to judge a single passage.
     score: float
     window_context: str = ""
+    page_end: int = 0
+    relevance: Literal["high", "medium", "low"] = "medium"
+    semantic_score: float | None = None
+    lexical_score: float = 0.0
 
 
 class StudioArtifactVersion(BaseModel):

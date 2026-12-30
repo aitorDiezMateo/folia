@@ -32,7 +32,7 @@ def _build_sample_pdf(path: Path, title: str, body_sections: list[tuple[str, str
 
 @pytest.fixture()
 def client(tmp_path: Path) -> TestClient:
-    db = Database(tmp_path / "test_folia.db", embedding_dim=384)
+    db = Database(tmp_path / "test_folia.db")
     set_db(db)
     app = create_app()
     with TestClient(app) as c:

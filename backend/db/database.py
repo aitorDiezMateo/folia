@@ -73,11 +73,12 @@ CREATE TABLE IF NOT EXISTS living_blocks (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- Chunks for Hybrid RAG (linked to FTS5 and sqlite-vec virtual tables)
+-- Passages for search (full text in chunks_fts, vectors in chunk_vectors)
 CREATE TABLE IF NOT EXISTS chunks (
     id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
     page_number INTEGER DEFAULT 1,
+    page_end INTEGER DEFAULT 0,
     section_title TEXT DEFAULT '',
     chunk_type TEXT DEFAULT 'text',
     content TEXT NOT NULL,
@@ -261,23 +262,33 @@ CREATE TABLE IF NOT EXISTS literature_watchers (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- Full-text lexical index (BM25 via FTS5)
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-    chunk_id UNINDEXED,
-    paper_id UNINDEXED,
-    section_title,
-    content,
-    embedded_text,
-    tokenize='unicode61'
+-- Plain text of every PDF page: locates passages and checks literal quotes
+CREATE TABLE IF NOT EXISTS paper_pages (
+    paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    page_number INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (paper_id, page_number)
 );
 
--- Fallback vector storage table (used alongside sqlite-vec for portability)
+-- Passage vectors, tagged with the model that made them
 CREATE TABLE IF NOT EXISTS chunk_vectors (
     chunk_id TEXT PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
     paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
     embedding BLOB NOT NULL,
-    dim INTEGER NOT NULL
+    dim INTEGER NOT NULL,
+    model TEXT NOT NULL DEFAULT ''
 );
+
+-- Changes on every vector write, so an in-memory copy knows when it is stale
+CREATE TABLE IF NOT EXISTS index_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO index_state (id, version) VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS trg_vectors_insert AFTER INSERT ON chunk_vectors
+BEGIN UPDATE index_state SET version = version + 1 WHERE id = 1; END;
+CREATE TRIGGER IF NOT EXISTS trg_vectors_delete AFTER DELETE ON chunk_vectors
+BEGIN UPDATE index_state SET version = version + 1 WHERE id = 1; END;
 
 CREATE INDEX IF NOT EXISTS idx_papers_project ON papers(project_id);
 CREATE INDEX IF NOT EXISTS idx_topic_groups_project ON topic_groups(project_id);
@@ -296,6 +307,21 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_run ON agent_events(run_id, seq ASC)
 CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_literature_watchers_project ON literature_watchers(project_id, created_at DESC);
 """
+
+# Full-text index. Porter stemming matches "routes" with "routing"; accents are ignored.
+FTS_SQL = """
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+    chunk_id UNINDEXED,
+    paper_id UNINDEXED,
+    paper_title,
+    section_title,
+    content,
+    tokenize='porter unicode61 remove_diacritics 2'
+)
+"""
+
+#: Raise when passages must be rebuilt (splitting, page mapping, passage header).
+INDEX_VERSION = 2
 
 DEFAULT_SETTINGS = {
     "ui_language": "en",
@@ -349,8 +375,8 @@ DEFAULT_SETTINGS = {
         "frontier": {"provider": "auto", "model": ""},
     },
     "embeddings": {
-        "provider": "local_hash",
-        "model": "nomic-embed-text",
+        "provider": "local",
+        "model": "embeddinggemma-2",
     },
     "academic_search": {
         "openalex": {"api_key": ""},
@@ -368,10 +394,8 @@ DEFAULT_SETTINGS = {
 
 
 class Database:
-    def __init__(self, db_path: Path | None = None, embedding_dim: int = 384) -> None:
+    def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or settings.db_path
-        self.embedding_dim = embedding_dim
-        self.vec_available = False
         self._lock = threading.RLock()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -381,15 +405,6 @@ class Database:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA journal_mode = WAL;")
-        try:
-            import sqlite_vec
-
-            conn.enable_load_extension(True)
-            sqlite_vec.load(conn)
-            conn.enable_load_extension(False)
-            self.vec_available = True
-        except Exception:
-            self.vec_available = False
         return conn
 
     @contextmanager
@@ -414,10 +429,13 @@ class Database:
                     "papers",
                     (
                         ("references_json", "TEXT DEFAULT ''"),
+                        ("index_version", "INTEGER DEFAULT 0"),
                         ("created_by", "TEXT DEFAULT 'human'"),
                         ("run_id", "TEXT DEFAULT ''"),
                     ),
                 ),
+                ("chunks", (("page_end", "INTEGER DEFAULT 0"),)),
+                ("chunk_vectors", (("model", "TEXT NOT NULL DEFAULT ''"),)),
                 (
                     "llm_usage",
                     (
@@ -451,15 +469,7 @@ class Database:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_llm_usage_actor ON llm_usage(actor_type, created_at DESC)"
             )
-            if self.vec_available:
-                conn.execute(
-                    f"""
-                    CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
-                        chunk_id TEXT PRIMARY KEY,
-                        embedding float[{self.embedding_dim}]
-                    );
-                    """
-                )
+            self._upgrade_search_index(conn)
             # Seed default settings if missing
             for key, val in DEFAULT_SETTINGS.items():
                 conn.execute(
@@ -485,6 +495,30 @@ class Database:
                 )
 
 
+    @staticmethod
+    def _upgrade_search_index(conn: sqlite3.Connection) -> None:
+        """Moves libraries made by earlier versions to the current full-text and vector format."""
+        # Vectors without a model name came from word hashing, which ranked worse than full text.
+        conn.execute("DELETE FROM chunk_vectors WHERE model = ''")
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'").fetchone()
+        if row is None or "porter" not in row["sql"]:
+            conn.execute("DROP TABLE IF EXISTS chunks_fts")
+            conn.execute(FTS_SQL)
+            conn.execute(
+                """
+                INSERT INTO chunks_fts (chunk_id, paper_id, paper_title, section_title, content)
+                SELECT c.id, c.paper_id, p.title, c.section_title, c.content
+                FROM chunks c JOIN papers p ON p.id = c.paper_id
+                """
+            )
+        stored = conn.execute("SELECT value_json FROM app_settings WHERE key = 'embeddings'").fetchone()
+        if stored and json.loads(stored["value_json"] or "{}").get("provider") == "local_hash":
+            conn.execute(
+                "UPDATE app_settings SET value_json = ? WHERE key = 'embeddings'",
+                (json.dumps(DEFAULT_SETTINGS["embeddings"]),),
+            )
+
+
 _db_instance: Database | None = None
 
 
@@ -492,7 +526,7 @@ def get_db() -> Database:
     global _db_instance
     if _db_instance is None:
         settings.ensure_dirs()
-        _db_instance = Database(settings.db_path, settings.embedding_dim)
+        _db_instance = Database(settings.db_path)
     return _db_instance
 
 

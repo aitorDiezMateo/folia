@@ -7,6 +7,7 @@ import logging
 import re
 import shutil
 import sys
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -59,7 +60,6 @@ from backend.discover.service import (
 from backend.discover.service import (
     search_papers as discover_search_papers,
 )
-from backend.ingestion.chunker import chunk_paper_sections
 from backend.ingestion.figures import extract_paper_figures
 from backend.ingestion.metadata import (
     build_csl_json,
@@ -116,6 +116,8 @@ from backend.llm.generators import (
 )
 from backend.llm.providers import LLMError, LLMRouter, fetch_provider_models
 from backend.rag.engine import HybridRAGEngine
+from backend.rag.indexer import index_status
+from backend.rag.local_models import MODELS, downloader
 
 logger = logging.getLogger(__name__)
 
@@ -299,13 +301,7 @@ async def _index_paper(
 ) -> PaperOut:
     repo.replace_sections(paper.id, sections)
     repo.set_references(paper.id, references)
-    chunks = chunk_paper_sections(
-        paper_id=paper.id,
-        paper_title=paper.title,
-        year=paper.year,
-        sections=sections,
-    )
-    await rag.index_paper(paper.id, chunks)
+    await rag.index_paper(paper, sections)
     _sync_bib_for_project(repo, paper.project_id)
     updated = repo.get_paper(paper.id)
     assert updated is not None
@@ -335,7 +331,6 @@ async def health(db: Database = Depends(get_db)) -> dict[str, Any]:
     return {
         "status": "ok",
         "version": __version__,
-        "sqlite_vec": db.vec_available,
         "db_path": str(db.db_path),
     }
 
@@ -1772,6 +1767,27 @@ async def hybrid_search(payload: SearchRequest, rag: HybridRAGEngine = Depends(g
         top_k=payload.top_k,
         expand_window=payload.expand_window,
     )
+
+
+@router.get("/search/index")
+async def search_index_status(rag: HybridRAGEngine = Depends(get_rag)) -> dict[str, Any]:
+    return index_status(rag)
+
+
+class ModelDownloadRequest(BaseModel):
+    model: str
+
+
+@router.post("/search/model/download")
+async def download_search_model(
+    payload: ModelDownloadRequest, rag: HybridRAGEngine = Depends(get_rag)
+) -> dict[str, Any]:
+    if payload.model not in MODELS:
+        raise HTTPException(status_code=404, detail="Unknown search model")
+    if not downloader.running:
+        threading.Thread(target=downloader.download, args=(payload.model,), daemon=True).start()
+        await asyncio.sleep(0.1)  # let the first status already say "running"
+    return index_status(rag)
 
 
 # ---------- Multimodal Q&A Chat & Pinning ----------

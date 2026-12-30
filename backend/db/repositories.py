@@ -426,15 +426,25 @@ class Repository:
     def delete_paper(self, paper_id: str) -> bool:
         with self.db.connection() as conn:
             conn.execute("DELETE FROM chunks_fts WHERE paper_id = ?", (paper_id,))
-            if self.db.vec_available:
-                chunk_ids = [
-                    r["id"]
-                    for r in conn.execute("SELECT id FROM chunks WHERE paper_id = ?", (paper_id,)).fetchall()
-                ]
-                for cid in chunk_ids:
-                    conn.execute("DELETE FROM vec_chunks WHERE chunk_id = ?", (cid,))
             cur = conn.execute("DELETE FROM papers WHERE id = ?", (paper_id,))
             return cur.rowcount > 0
+
+    # ---------- Page text ----------
+    def replace_pages(self, paper_id: str, pages: list[tuple[int, str]]) -> None:
+        with self.db.connection() as conn:
+            conn.execute("DELETE FROM paper_pages WHERE paper_id = ?", (paper_id,))
+            conn.executemany(
+                "INSERT INTO paper_pages (paper_id, page_number, text) VALUES (?, ?, ?)",
+                [(paper_id, number, text) for number, text in pages],
+            )
+
+    def list_pages(self, paper_id: str) -> list[tuple[int, str]]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT page_number, text FROM paper_pages WHERE paper_id = ? ORDER BY page_number",
+                (paper_id,),
+            ).fetchall()
+            return [(int(r["page_number"]), r["text"]) for r in rows]
 
     # ---------- Paper Sections ----------
     def replace_sections(self, paper_id: str, sections: list[dict[str, Any]]) -> list[PaperSectionOut]:

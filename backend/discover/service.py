@@ -426,8 +426,10 @@ async def _find_local_matches(
                 doc_tokens = _meaningful_tokens(
                     f"{paper.title} {paper.abstract or ''} {hit.section_title or ''} {hit.content or ''}"
                 )
-                # Do NOT trust RRF score alone: FTS5 OR queries can rank 1 generic word at 0.032+.
-                if not (_tokens_match(q_tokens, doc_tokens) or _tokens_match(extra_tokens, doc_tokens)):
+                # A shared generic word is not a match: require the meaning or the key terms.
+                if hit.relevance != "high" and not (
+                    _tokens_match(q_tokens, doc_tokens) or _tokens_match(extra_tokens, doc_tokens)
+                ):
                     continue
 
                 score = float(hit.score or 0.0)

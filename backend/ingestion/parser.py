@@ -731,6 +731,12 @@ def _page_markdown(doc: pymupdf.Document, layout: _Layout) -> list[ParsedPage]:
     return pages
 
 
+def read_page_texts(pdf_path: Path) -> list[tuple[int, str]]:
+    """Plain text of every page, numbered from 1."""
+    with pymupdf.open(pdf_path) as doc:
+        return [(i, _clean_text(page.get_text("text") or "")) for i, page in enumerate(doc, start=1)]
+
+
 def _apply_heading_hints(markdown: str, hints: list[str]) -> str:
     for hint in sorted(hints, key=len, reverse=True):
         tokens = [re.escape(t) for t in hint.split()]

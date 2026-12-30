@@ -96,11 +96,11 @@ def _emit(payload: dict[str, Any], *, as_json: bool = True, exit_code: int = 0) 
 def _init_db(data_dir: str | None) -> tuple[Database, Repository, HybridRAGEngine]:
     if data_dir:
         db_path = Path(data_dir) / "folia.db"
-        db = Database(db_path, settings.embedding_dim)
+        db = Database(db_path)
         set_db(db)
     else:
         settings.ensure_dirs()
-        db = Database(settings.db_path, settings.embedding_dim)
+        db = Database(settings.db_path)
         set_db(db)
     repo = Repository(db)
     rag = HybridRAGEngine(db, repo)
