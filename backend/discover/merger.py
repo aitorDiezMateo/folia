@@ -210,6 +210,7 @@ def merge_candidates(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     pdf_buckets: list[list[tuple[int, str]]] = []
     by_doi: dict[str, int] = {}
     by_arxiv: dict[str, int] = {}
+    rank_scores: list[float] = []
 
     for item in raw_items:
         title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()
@@ -231,6 +232,8 @@ def merge_candidates(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         raw_pdfs = [str(u).strip() for u in (item.get("pdf_urls") or []) if str(u).strip()]
         origin_hint = str(item.get("_pdf_origin") or (sources[0] if len(sources) == 1 else ""))
         n_title = normalize_title(title)
+        # Reciprocal rank: a paper near the top of several lists beats the top of a single one.
+        rank_score = 1.0 / (10 + int(item.get("_rank") or 50))
 
         target_idx: int | None = None
         if doi and doi in by_doi:
@@ -264,7 +267,9 @@ def merge_candidates(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             merged.append(record)
             norm_titles.append(n_title)
             pdf_buckets.append(_merge_pdf_entries([], raw_pdfs, origin_hint))
+            rank_scores.append(rank_score)
         else:
+            rank_scores[target_idx] += rank_score
             rec = merged[target_idx]
             if len(authors) > len(rec["authors"]):
                 rec["authors"] = authors
@@ -299,7 +304,7 @@ def merge_candidates(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             by_arxiv[rec["arxiv_id"]] = target_idx
 
     output: list[dict[str, Any]] = []
-    for rec, bucket in zip(merged, pdf_buckets, strict=True):
+    for rec, bucket, score in zip(merged, pdf_buckets, rank_scores, strict=True):
         pdf_urls = [u for _, u in bucket]
         doi = rec["doi"]
         arxiv_id = rec["arxiv_id"]
@@ -320,6 +325,7 @@ def merge_candidates(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     title=rec["title"],
                     year=rec["year"],
                 ),
+                "rank_score": round(score, 5),
                 "title": rec["title"],
                 "authors": rec["authors"],
                 "year": rec["year"],

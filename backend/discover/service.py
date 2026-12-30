@@ -26,6 +26,7 @@ from backend.discover.clients import (
     search_arxiv,
     search_openalex,
     search_semantic_scholar,
+    search_semantic_scholar_snippets,
 )
 from backend.discover.merger import (
     annotate_library_matches,
@@ -208,6 +209,34 @@ def _strip_library_flags(candidates: list[dict[str, Any]]) -> list[dict[str, Any
     return [{**c, "in_library": False, "library_paper_id": None} for c in candidates]
 
 
+async def _openalex_by_meaning(query: str, **kwargs: Any) -> list[dict[str, Any]]:
+    """An addition to the word search; whatever goes wrong here must not hide those results."""
+    try:
+        return await search_openalex(query, semantic=True, **kwargs)
+    except Exception as exc:
+        logger.info("OpenAlex semantic search skipped: %s", exc)
+        return []
+
+
+def _attach_passages(
+    candidates: list[dict[str, Any]], passages: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Adds to each paper what its own full text says about the query."""
+    for cand in candidates:
+        own = [p for p in passages if titles_match(p["title"], cand["title"])][:2]
+        if own:
+            cand["passages"] = [{"text": p["text"], "section": p["section"]} for p in own]
+    return candidates
+
+
+async def _passages(query: str, **kwargs: Any) -> list[dict[str, Any]]:
+    try:
+        return await search_semantic_scholar_snippets(query, **kwargs)
+    except Exception as exc:
+        logger.info("Semantic Scholar passages skipped: %s", exc)
+        return []
+
+
 async def _run_source_queries(
     source: str,
     queries: list[str],
@@ -223,6 +252,22 @@ async def _run_source_queries(
     last_err: SourceError | None = None
     query_limit = queries[:2] if source == "semantic_scholar" else queries[:3]
     per_query = max(1, min(int(limit), 50))
+
+    by_meaning: asyncio.Task[list[dict[str, Any]]] | None = None
+    if source == "openalex" and sort == "relevance" and ac["openalex_key"] and queries:
+        # Without a key all programs on the network share a tiny daily quota: words only.
+        by_meaning = asyncio.create_task(
+            _openalex_by_meaning(
+                queries[0],
+                api_key=ac["openalex_key"],
+                mailto=ac["crossref_email"],
+                year_from=year_from,
+                year_to=year_to,
+                open_access_only=open_access_only,
+                limit=per_query,
+                timeout=10.0,
+            )
+        )
 
     for q in query_limit:
         try:
@@ -257,7 +302,7 @@ async def _run_source_queries(
                     limit=per_query,
                     timeout=10.0,
                 )
-            items.extend(batch)
+            items.extend({**item, "_rank": n} for n, item in enumerate(batch, 1))
         except SourceError as exc:
             last_err = exc
             if exc.status in ("rate_limited", "timeout"):
@@ -265,6 +310,8 @@ async def _run_source_queries(
         except Exception as exc:
             last_err = SourceError("error", f"{source} failed ({type(exc).__name__})")
 
+    if by_meaning is not None:
+        items.extend({**item, "_rank": n} for n, item in enumerate(await by_meaning, 1))
     if items:
         message = last_err.message if last_err else ""
         return source, items, {"status": "ok", "count": len(items), "message": message}
@@ -335,7 +382,8 @@ def _sort_candidates(candidates: list[dict[str, Any]], sort: str) -> list[dict[s
             candidates,
             key=lambda c: (-(int(c.get("year") or 0)), -(int(c.get("citation_count") or 0))),
         )
-    return candidates
+    # Every source orders its own list; without this, all of one came before all of the next.
+    return sorted(candidates, key=lambda c: -float(c.get("rank_score") or 0.0))
 
 
 def _strip_accents_lower(text: str) -> str:
@@ -488,7 +536,7 @@ async def search_papers(
     cache_key = _hash_cache_key(
         "search",
         {
-            "v": 3,
+            "v": 4,
             "query": clean_query.lower(),
             "mode": effective_mode,
             "sources": sorted(selected),
@@ -526,6 +574,7 @@ async def search_papers(
         s: {"status": "skipped", "count": 0, "message": ""} for s in ALL_SOURCES
     }
     raw_items: list[dict[str, Any]] = []
+    passages: list[dict[str, Any]] = []
     local_matches: list[dict[str, Any]] = []
 
     if id_kind:
@@ -588,6 +637,15 @@ async def search_papers(
                 "generated_by": "direct",
             }
 
+        passages_task = asyncio.create_task(
+            _passages(
+                queries[0],
+                api_key=ac["s2_key"] if "semantic_scholar" in selected else "",
+                year_from=eff_year_from,
+                year_to=eff_year_to,
+                limit=30,
+            )
+        )
         extra_local_q = queries[0] if mode == "ai" and queries else ""
         local_task = _find_local_matches(repo, rag, clean_query, extra_query=extra_local_q)
         source_tasks = [
@@ -614,6 +672,7 @@ async def search_papers(
             name, items, status_info = res
             raw_items.extend(items)
             source_status[name] = status_info
+        passages = await passages_task
 
     total_before_dedup = len(raw_items)
     candidates = merge_candidates(raw_items)
@@ -654,7 +713,7 @@ async def search_papers(
                 concepts=plan.get("concepts") or [],
             )
 
-    candidates = candidates[:capped_limit]
+    candidates = _attach_passages(candidates[:capped_limit], passages)
     payload: dict[str, Any] = {
         "query": clean_query,
         "mode": mode,
