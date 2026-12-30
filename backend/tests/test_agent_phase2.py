@@ -154,7 +154,7 @@ async def test_autonomous_runs_approval_cancel_and_claim_verify(
     )
     ver_done = await engine.wait_for_run(ver_run.id, timeout=5.0)
     assert ver_done and ver_done.status == "completed"
-    assert len(ver_done.result["evidence"]) >= 1
+    assert ver_done.result["passages"][0]["literal"] is True
 
     # 3. paper_deep_analysis creates a pending Studio artifact
     dep_run = engine.start_run(

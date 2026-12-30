@@ -6,20 +6,28 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from backend.agent.auth import ALL_LOCAL_SCOPES, AgentPrincipal, make_agent_router, use_principal
+from backend.agent.auth import (
+    ALL_LOCAL_SCOPES,
+    AgentPrincipal,
+    current_principal,
+    make_agent_router,
+    require_human,
+    require_scope,
+    use_principal,
+)
 from backend.agent.service import (
-    compare_papers_structured,
     create_or_refine_studio_artifact,
     discover_literature_compact,
     get_paper_outline,
     import_paper_smart,
-    verify_claim,
 )
 from backend.db.database import Database
 from backend.db.models import AgentEventOut, AgentRunCreate, AgentRunOut
 from backend.db.repositories import Repository
 from backend.llm.providers import BudgetExceededError
 from backend.rag.engine import HybridRAGEngine
+from backend.research.evidence import find_evidence
+from backend.research.extraction import compare
 
 logger = logging.getLogger(__name__)
 
@@ -88,23 +96,30 @@ class AgentRunEngine:
                 if not subs:
                     self._subscribers.pop(run_id, None)
 
-    def start_run(self, payload: AgentRunCreate, *, principal_scopes: frozenset[str] | None = None) -> AgentRunOut:
+    def start_run(self, payload: AgentRunCreate) -> AgentRunOut:
+        """Starts a run that can do what its caller can: an agent never gains permissions this way."""
         repo = Repository(self.db)
+        caller = current_principal()
+        agent = caller if caller is not None and caller.actor_type == "agent" else None
+        scopes = agent.scopes if agent else ALL_LOCAL_SCOPES
         run = repo.create_agent_run(
             kind=payload.kind,
             goal=payload.goal,
             project_id=payload.project_id,
             paper_id=payload.paper_id,
-            actor_name=payload.actor_name,
+            actor_name=agent.name if agent else payload.actor_name,
             requires_approval=payload.requires_approval,
             budget_usd_limit=payload.budget_usd_limit,
             params=payload.params,
+            scopes=sorted(scopes) if agent else None,
         )
         self._emit(repo, run.id, "queued", f"Queued {run.kind}: {run.goal[:120]}")
-        self._spawn(run.id, approved=False, scopes=principal_scopes or ALL_LOCAL_SCOPES)
+        self._spawn(run.id, approved=False, scopes=scopes)
         return run
 
     def approve_run(self, run_id: str) -> AgentRunOut | None:
+        """The user lets a paused run add to the library. It still cannot spend unless it could."""
+        require_human("approve a run")
         repo = Repository(self.db)
         run = repo.get_agent_run(run_id)
         if not run:
@@ -113,7 +128,8 @@ class AgentRunEngine:
             return run
         updated = repo.update_agent_run(run_id, status="queued", approval_prompt="")
         self._emit(repo, run_id, "approved", "Human approved run continuation.")
-        self._spawn(run_id, approved=True, scopes=ALL_LOCAL_SCOPES)
+        scopes = ALL_LOCAL_SCOPES if run.scopes is None else frozenset(run.scopes) | {"write"}
+        self._spawn(run_id, approved=True, scopes=scopes)
         return updated
 
     def cancel_run(self, run_id: str) -> AgentRunOut | None:
@@ -274,7 +290,9 @@ class AgentRunEngine:
                 )
                 candidates = found.get("candidates") or []
                 self._emit(repo, run.id, "step", f"Found {len(candidates)} candidate paper(s).")
-                if run.requires_approval and candidates:
+                wants_import = int(params.get("max_import") or 0) > 0
+                may_write = current_principal() is None or current_principal().has_scope("write")
+                if candidates and (run.requires_approval or (wants_import and not may_write)):
                     return {
                         "__pause__": True,
                         "approval_prompt": f"Found {len(candidates)} candidate papers. Approve to continue import & synthesis.",
@@ -301,9 +319,9 @@ class AgentRunEngine:
 
             sota: dict[str, Any] | None = None
             if params.get("synthesize_sota") and run.project_id and repo.list_papers(project_id=run.project_id):
-                self._emit(repo, run.id, "step", "Generating SOTA synthesis matrix...")
-                sota = await compare_papers_structured(
-                    repo, llm_router, project_id=run.project_id, criteria=run.goal, language=lang
+                self._emit(repo, run.id, "step", "Building the comparison table...")
+                sota = await compare(
+                    repo, rag, llm_router, run.project_id, criteria=run.goal, language=lang
                 )
             return {
                 "query": str(params.get("query") or run.goal),
@@ -318,6 +336,8 @@ class AgentRunEngine:
             identifiers = list(params.get("identifiers") or [])
             if not run.project_id:
                 raise ValueError("batch_ingest requires project_id")
+            if not approved:
+                require_scope("write")
             if run.requires_approval and not approved and identifiers:
                 return {
                     "__pause__": True,
@@ -359,27 +379,26 @@ class AgentRunEngine:
             if not run.project_id:
                 raise ValueError("sota_synthesis requires project_id")
             self._emit(repo, run.id, "step", "Comparing project papers...")
-            matrix = await compare_papers_structured(
+            return await compare(
                 repo,
+                rag,
                 llm_router,
-                project_id=run.project_id,
+                run.project_id,
                 paper_ids=params.get("paper_ids"),
                 criteria=run.goal,
                 language=lang,
             )
-            return matrix
 
         if run.kind == "claim_verification":
-            self._emit(repo, run.id, "step", "Verifying claim against indexed library...")
-            return await verify_claim(
+            self._emit(repo, run.id, "step", "Looking for passages for and against the claim...")
+            return await find_evidence(
                 repo,
                 rag,
-                llm_router,
                 claim=str(params.get("claim") or run.goal),
+                counter_claim=str(params.get("counter_claim") or ""),
                 project_id=run.project_id or None,
-                paper_id=run.paper_id or None,
+                paper_ids=[run.paper_id] if run.paper_id else None,
                 top_k=int(params.get("top_k") or 6),
-                language=lang,
             )
 
         if run.kind == "watcher_sweep":

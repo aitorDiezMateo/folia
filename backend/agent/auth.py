@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -15,10 +16,23 @@ VALID_SCOPES: frozenset[str] = frozenset({"read", "discover", "write", "spend_ll
 ALL_LOCAL_SCOPES: frozenset[str] = VALID_SCOPES
 TOKEN_PREFIX = "folia_tok_"
 
-# Paths blocked whenever a request authenticates with an agent token.
-_AGENT_BLOCKED_PREFIXES = ("/api/agent/tokens",)
-_AGENT_BLOCKED_WRITE_PREFIXES = ("/api/settings",)
-_AGENT_BLOCKED_DELETE_PREFIXES = ("/api/usage",)
+#: The token in ``bridge.json``. What it may do is a setting, because one token serves every
+#: agent the user connects on this computer.
+LOCAL_TOKEN_NAME = "folia-local-agents"
+DEFAULT_LOCAL_SCOPES: tuple[str, ...] = ("read", "discover", "write")
+CLIENT_HEADER = "x-folia-client"
+
+# Only the person in front of the app may do these: grant access, approve an agent's work, spend
+# settings, or connect other programs.
+_HUMAN_ONLY = re.compile(r"^/api/(agent/tokens|agent/reviews|mcp/clients|mcp/bundle|search/model)(/|$)")
+_HUMAN_ONLY_WRITES = re.compile(
+    r"^/api/(settings|usage|reading-context|agent/runs/[^/]+/approve)(/|$)"
+)
+# POST endpoints that do not change the library.
+_READ_POSTS = re.compile(r"^/api/(search|references/check|evidence|quotes/check)$")
+_DISCOVER_POSTS = re.compile(
+    r"^/api/(discover/|agent/runs$|projects/[^/]+/review/searches(/[^/]+/repeat)?$)"
+)
 
 
 class AgentActionError(Exception):
@@ -57,6 +71,8 @@ class AgentPrincipal:
     token_id: str = ""
     daily_budget_usd: float | None = None
     run_id: str = ""
+    #: Connected through ``bridge.json``: the name is only what the program says it is.
+    shared_token: bool = False
 
     @property
     def actor_tag(self) -> str:
@@ -111,15 +127,31 @@ def extract_raw_token(headers: Mapping[str, str]) -> str:
 
 
 def is_path_blocked_for_agent(method: str, path: str) -> bool:
-    upper = method.upper()
-    if any(path.startswith(p) for p in _AGENT_BLOCKED_PREFIXES):
+    if _HUMAN_ONLY.match(path):
         return True
-    if upper not in ("GET", "HEAD", "OPTIONS"):
-        if any(path.startswith(p) for p in _AGENT_BLOCKED_WRITE_PREFIXES):
-            return True
-    if upper == "DELETE" and any(path.startswith(p) for p in _AGENT_BLOCKED_DELETE_PREFIXES):
-        return True
-    return False
+    return method.upper() not in ("GET", "HEAD", "OPTIONS") and bool(_HUMAN_ONLY_WRITES.match(path))
+
+
+def scope_for_request(method: str, path: str) -> str:
+    """The permission a token needs for a REST call; "" when the endpoint checks it itself."""
+    if path.startswith("/api/a2a/") or path == "/api/health":
+        return ""
+    if method.upper() in ("GET", "HEAD", "OPTIONS") or _READ_POSTS.match(path):
+        return "read"
+    return "discover" if _DISCOVER_POSTS.match(path) else "write"
+
+
+def local_scopes(repo: Repository) -> frozenset[str]:
+    """What the user lets the agents on this computer do."""
+    sec = repo.get_all_settings().get("agent_security") or {}
+    allowed = sec.get("local_agent_scopes")
+    chosen = allowed if isinstance(allowed, list) else DEFAULT_LOCAL_SCOPES
+    return frozenset(s for s in chosen if s in VALID_SCOPES)
+
+
+def _client_name(headers: Mapping[str, str]) -> str:
+    raw = next((str(v) for k, v in headers.items() if str(k).lower() == CLIENT_HEADER), "")
+    return re.sub(r"[^\w .()-]+", "", raw).strip()[:60]
 
 
 def resolve_principal_from_headers(
@@ -135,7 +167,8 @@ def resolve_principal_from_headers(
             raise AgentActionError(
                 "TOKEN_REQUIRED",
                 "Authentication token is required for this endpoint.",
-                "Create a scoped token in Settings -> MCP & Agents and pass 'Authorization: Bearer folia_tok_...'.",
+                "In Folia, open Settings -> MCP & Agents and connect this program, or create a token "
+                "there and send it as 'Authorization: Bearer folia_tok_...'.",
                 http_status=401,
             )
         sec = repo.get_all_settings().get("agent_security") or {}
@@ -156,6 +189,16 @@ def resolve_principal_from_headers(
             http_status=401,
         )
     repo.touch_agent_token(tok.id)
+    if tok.name == LOCAL_TOKEN_NAME:
+        sec = repo.get_all_settings().get("agent_security") or {}
+        return AgentPrincipal(
+            actor_type="agent",
+            name=_client_name(headers) or "local-agent",
+            scopes=local_scopes(repo),
+            token_id=tok.id,
+            daily_budget_usd=float(sec.get("daily_agent_budget_usd") or 5.0),
+            shared_token=True,
+        )
     valid_scopes = frozenset(s for s in tok.scopes if s in VALID_SCOPES)
     return AgentPrincipal(
         actor_type="agent",
@@ -175,10 +218,23 @@ def require_scope(scope: str) -> AgentPrincipal:
         raise AgentActionError(
             "INSUFFICIENT_SCOPE",
             f"Agent '{principal.name}' lacks required scope '{scope}'.",
-            f"Issue a token containing '{scope}' in Settings -> MCP & Agents.",
+            f"Tell the user: this needs the '{scope}' permission, which they can grant in Folia, "
+            "Settings -> MCP & Agents. Do not try to work around it.",
             http_status=403,
         )
     return principal
+
+
+def require_human(action: str) -> None:
+    """Refuses an agent, whatever its scopes."""
+    principal = current_principal()
+    if principal is not None and principal.actor_type == "agent":
+        raise AgentActionError(
+            "HUMAN_ONLY",
+            f"Only the user can {action}.",
+            "Ask the user to do it in Folia, in the Agents view.",
+            http_status=403,
+        )
 
 
 def make_agent_router(
@@ -217,7 +273,8 @@ def make_agent_router(
                 )
         if daily_cap is not None and daily_cap > 0:
             spent_day = repo.get_agent_daily_spend(
-                principal.name if principal.token_id else None
+                # A shared token's name is self-declared, so its budget is the total of all agents.
+                principal.name if principal.token_id and not principal.shared_token else None
             )
             if spent_day >= daily_cap:
                 raise BudgetExceededError(

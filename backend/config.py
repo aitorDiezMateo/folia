@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default_factory=_default_data_dir)
     host: str = "127.0.0.1"
     port: int = 8765
+    #: Extra host names Folia answers to, comma separated (behind a reverse proxy, for example).
+    allowed_hosts: str = ""
 
     @property
     def db_path(self) -> Path:

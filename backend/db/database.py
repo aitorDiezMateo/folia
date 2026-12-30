@@ -290,6 +290,79 @@ BEGIN UPDATE index_state SET version = version + 1 WHERE id = 1; END;
 CREATE TRIGGER IF NOT EXISTS trg_vectors_delete AFTER DELETE ON chunk_vectors
 BEGIN UPDATE index_state SET version = version + 1 WHERE id = 1; END;
 
+-- What the reader shows right now, for connected agents
+CREATE TABLE IF NOT EXISTS reading_context (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    payload_json TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Retractions, corrections and new versions of papers in the library
+CREATE TABLE IF NOT EXISTS paper_alerts (
+    id TEXT PRIMARY KEY,
+    paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL DEFAULT '',
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    dismissed_at DATETIME,
+    UNIQUE (paper_id, kind, ref)
+);
+
+-- Review log: every search of a review, repeatable, and why each paper is in or out
+CREATE TABLE IF NOT EXISTS review_searches (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    query TEXT NOT NULL,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    sources_json TEXT NOT NULL DEFAULT '{}',
+    results_json TEXT NOT NULL DEFAULT '[]',
+    new_count INTEGER NOT NULL DEFAULT 0,
+    repeats TEXT DEFAULT '',
+    created_by TEXT DEFAULT 'human',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS review_decisions (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    work_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    year INTEGER,
+    identifier TEXT DEFAULT '',
+    decision TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'abstract',
+    created_by TEXT DEFAULT 'human',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (project_id, work_key)
+);
+
+-- Extraction tables: one row per paper, a literal quote behind every value
+CREATE TABLE IF NOT EXISTS extraction_tables (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    columns_json TEXT NOT NULL,
+    paper_ids_json TEXT NOT NULL,
+    created_by TEXT DEFAULT 'human',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS extraction_cells (
+    table_id TEXT NOT NULL REFERENCES extraction_tables(id) ON DELETE CASCADE,
+    paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    column_key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    quote TEXT NOT NULL DEFAULT '',
+    page_number INTEGER,
+    status TEXT NOT NULL,
+    created_by TEXT DEFAULT 'human',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (table_id, paper_id, column_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_paper_alerts_paper ON paper_alerts(paper_id);
+CREATE INDEX IF NOT EXISTS idx_review_searches_project ON review_searches(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_extraction_tables_project ON extraction_tables(project_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_papers_project ON papers(project_id);
 CREATE INDEX IF NOT EXISTS idx_topic_groups_project ON topic_groups(project_id);
 CREATE INDEX IF NOT EXISTS idx_living_blocks_paper ON living_blocks(paper_id, language, order_index);
@@ -384,9 +457,12 @@ DEFAULT_SETTINGS = {
         "crossref_email": "",
         "unpaywall_enabled": True,
     },
+    "check_paper_updates": True,
     "agent_security": {
-        "require_token_for_mcp": False,
-        "require_token_for_a2a": False,
+        "require_token_for_mcp": True,
+        "require_token_for_a2a": True,
+        "local_agent_scopes": ["read", "discover", "write"],
+        "share_reading_context": True,
         "default_run_budget_usd": 1.0,
         "daily_agent_budget_usd": 5.0,
     },
@@ -430,10 +506,12 @@ class Database:
                     (
                         ("references_json", "TEXT DEFAULT ''"),
                         ("index_version", "INTEGER DEFAULT 0"),
+                        ("checked_at", "DATETIME"),
                         ("created_by", "TEXT DEFAULT 'human'"),
                         ("run_id", "TEXT DEFAULT ''"),
                     ),
                 ),
+                ("agent_runs", (("scopes_json", "TEXT DEFAULT ''"),)),
                 ("chunks", (("page_end", "INTEGER DEFAULT 0"),)),
                 ("chunk_vectors", (("model", "TEXT NOT NULL DEFAULT ''"),)),
                 (

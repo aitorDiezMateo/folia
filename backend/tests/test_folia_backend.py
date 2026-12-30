@@ -266,10 +266,10 @@ def test_full_end_to_end_workspace_flow(client: TestClient, tmp_path: Path) -> N
     assert pdf_resp.headers["content-type"] == "application/pdf"
 
     # 11. Verify MCP Server tools directly against the same local DB
-    assert len(list_projects()) == 2
-    assert len(list_papers(project_id=proj_id)) == 2
+    assert len(list_projects()["projects"]) == 2
+    assert list_papers(project_id=proj_id)["total"] == 2
     sec_info = get_paper_section(paper1["id"])
-    assert sec_info["paper_title"] == paper1["title"]
+    assert sec_info["title"] == paper1["title"]
     mcp_pinned = pin_block_to_living_paper(paper1["id"], "MCP Note", "Pinned via MCP tool")
     assert mcp_pinned["block_type"] == "pinned_qa"
 
@@ -288,6 +288,6 @@ async def test_mcp_search_tool(client: TestClient, tmp_path: Path) -> None:
             files={"file": ("mcp_test.pdf", f, "application/pdf")},
             data={"resolve_remote": "false"},
         )
-    results = await search_papers("surface codes quantum")
+    results = (await search_papers("surface codes quantum"))["passages"]
     assert len(results) >= 1
     assert "Quantum" in results[0]["paper_title"]

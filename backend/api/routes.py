@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from backend import __version__
+from backend.agent.auth import current_principal, make_agent_router
 from backend.config import settings
 from backend.db.database import Database, get_db
 from backend.db.models import (
@@ -155,6 +156,9 @@ def get_rag(db: Database = Depends(get_db)) -> HybridRAGEngine:
 
 def _make_router(repo: Repository, paper_id: str = "", operation: str = "") -> LLMRouter:
     """A router that writes every call to the usage ledger."""
+    principal = current_principal()
+    if principal is not None and principal.actor_type == "agent":
+        return make_agent_router(repo, paper_id, operation)  # an agent's spending limits apply
     return LLMRouter(
         repo.get_all_settings(),
         usage_recorder=repo.record_llm_usage,
@@ -2353,7 +2357,7 @@ async def paper_algorithm_spec(
     payload: AlgorithmSpecRequest = AlgorithmSpecRequest(),
     repo: Repository = Depends(get_repo),
 ) -> dict[str, Any]:
-    from backend.agent.auth import AgentActionError, current_principal, make_agent_router
+    from backend.agent.auth import AgentActionError
     from backend.agent.service import extract_algorithm_spec_for_paper
 
     paper = repo.get_paper(paper_id)

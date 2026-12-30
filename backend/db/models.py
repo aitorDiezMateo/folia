@@ -328,6 +328,8 @@ class AgentRunOut(BaseModel):
     checkpoint: dict[str, Any] = Field(default_factory=dict)
     result: dict[str, Any] = Field(default_factory=dict)
     error_message: str = ""
+    #: What the agent that started the run may do; None for runs the user started.
+    scopes: list[str] | None = None
     created_at: str = ""
     started_at: str = ""
     finished_at: str = ""

@@ -8,7 +8,6 @@ from sse_starlette.sse import EventSourceResponse
 
 from backend import __version__
 from backend.agent.auth import (
-    ALL_LOCAL_SCOPES,
     AgentActionError,
     resolve_principal_from_headers,
     use_principal,
@@ -80,7 +79,7 @@ def _agent_card(repo: Repository) -> dict[str, Any]:
     base = f"http://{settings.host}:{settings.port}"
     return {
         "name": "Folia Research Agent",
-        "description": "Local-first scientific research IDE exposing grounded RAG, academic discovery, citation snowballing, claim verification, SOTA synthesis, and Paper-to-Code algorithm specs.",
+        "description": "Local-first scientific research IDE exposing grounded RAG, academic discovery, citation snowballing, evidence for and against claims, comparison tables, and Paper-to-Code algorithm specs.",
         "url": f"{base}/a2a/tasks",
         "version": __version__,
         "protocol": "a2a-1.0",
@@ -90,20 +89,20 @@ def _agent_card(repo: Repository) -> dict[str, Any]:
             "humanApprovalCheckpoints": True,
         },
         "authentication": {
-            "schemes": ["bearer"] if sec.get("require_token_for_a2a") else ["none", "bearer"],
-            "required": bool(sec.get("require_token_for_a2a", False)),
+            "schemes": ["bearer"] if sec.get("require_token_for_a2a", True) else ["none", "bearer"],
+            "required": bool(sec.get("require_token_for_a2a", True)),
         },
         "mcpEndpoint": f"{base}/mcp",
         "skills": [
             {
                 "id": "literature_survey",
                 "name": "Literature Survey",
-                "description": "Search OpenAlex, Semantic Scholar, and arXiv, deduplicate results, optionally import OA PDFs and build a SOTA matrix.",
+                "description": "Search OpenAlex, Semantic Scholar, and arXiv, deduplicate results, optionally import OA PDFs and build a comparison table.",
             },
             {
                 "id": "claim_verification",
                 "name": "Claim Verification",
-                "description": "Audit a scientific claim against indexed papers returning verdict and verbatim page-level evidence.",
+                "description": "Literal passages with their page that speak for or against a claim. The caller gives the verdict.",
             },
             {
                 "id": "algorithm_spec",
@@ -113,7 +112,7 @@ def _agent_card(repo: Repository) -> dict[str, Any]:
             {
                 "id": "sota_synthesis",
                 "name": "SOTA Synthesis",
-                "description": "Compare papers inside a project as a structured matrix.",
+                "description": "Compare papers inside a project in a table with a literal quote behind every value.",
             },
             {
                 "id": "paper_deep_analysis",
@@ -131,7 +130,7 @@ def _agent_card(repo: Repository) -> dict[str, Any]:
 
 def _check_a2a_auth(repo: Repository, request: Request) -> Any:
     sec = repo.get_all_settings().get("agent_security") or {}
-    require_tok = bool(sec.get("require_token_for_a2a", False))
+    require_tok = bool(sec.get("require_token_for_a2a", True))
     try:
         return resolve_principal_from_headers(
             repo,
@@ -174,19 +173,16 @@ async def create_a2a_task(
     goal = payload.goal.strip() or str(payload.input.get("goal") or payload.input.get("query") or payload.input.get("claim") or payload.skill)
     engine = get_run_engine(db)
     with use_principal(principal):
-        scopes = principal.scopes if principal.token_id else ALL_LOCAL_SCOPES
         run = engine.start_run(
             AgentRunCreate(
                 kind=kind,
                 goal=goal,
                 project_id=payload.project_id or str(payload.input.get("project_id") or ""),
                 paper_id=payload.paper_id or str(payload.input.get("paper_id") or ""),
-                actor_name=principal.name,
                 requires_approval=payload.requires_approval,
                 budget_usd_limit=payload.budget_usd_limit,
                 params=payload.input,
-            ),
-            principal_scopes=scopes,
+            )
         )
     if payload.wait:
         run = await engine.wait_for_run(run.id, timeout=30.0) or run

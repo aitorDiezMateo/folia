@@ -75,12 +75,12 @@ def build_csl_json(
 async def fetch_crossref(doi: str, email: str = "") -> dict[str, Any] | None:
     if not doi:
         return None
-    mailto = email.strip() or "folia@local.dev"
+    contact = f" (mailto:{email.strip()})" if email.strip() else ""
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.get(
                 f"https://api.crossref.org/works/{doi}",
-                headers={"User-Agent": f"FoliaResearchIDE/1.0 (mailto:{mailto})"},
+                headers={"User-Agent": f"Folia/1.0{contact}"},
             )
             if resp.status_code != 200:
                 return None

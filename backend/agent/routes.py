@@ -7,9 +7,8 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from backend.agent.auth import (
-    ALL_LOCAL_SCOPES,
+    LOCAL_TOKEN_NAME,
     AgentActionError,
-    current_principal,
     generate_token,
     require_scope,
 )
@@ -41,7 +40,7 @@ class ReviewDecisionRequest(BaseModel):
 # ---------- Agent Tokens ----------
 @agent_router.get("/tokens", response_model=list[AgentTokenOut])
 async def list_tokens(repo: Repository = Depends(_repo)) -> list[AgentTokenOut]:
-    return repo.list_agent_tokens()
+    return [t for t in repo.list_agent_tokens() if t.name != LOCAL_TOKEN_NAME]
 
 
 @agent_router.post("/tokens")
@@ -123,12 +122,10 @@ async def create_run(
     db: Database = Depends(get_db),
 ) -> AgentRunOut:
     try:
-        principal = require_scope("write" if payload.kind in ("batch_ingest", "paper_deep_analysis", "algorithm_spec") else "discover")
+        require_scope("write" if payload.kind in ("batch_ingest", "paper_deep_analysis", "algorithm_spec") else "discover")
     except AgentActionError as exc:
         raise HTTPException(status_code=exc.http_status, detail=exc.to_envelope()) from exc
-    engine = get_run_engine(db)
-    scopes = principal.scopes if principal.actor_type == "agent" else ALL_LOCAL_SCOPES
-    return engine.start_run(payload, principal_scopes=scopes)
+    return get_run_engine(db).start_run(payload)
 
 
 @agent_router.get("/runs/{run_id}", response_model=AgentRunOut)
@@ -219,14 +216,13 @@ async def trigger_watcher(
     watcher = repo.get_watcher(watcher_id)
     if not watcher:
         raise HTTPException(status_code=404, detail="Watcher not found")
-    principal = current_principal()
     engine = get_run_engine(db)
     return engine.start_run(
         AgentRunCreate(
             kind="watcher_sweep",
             goal=f"Watcher sweep: {watcher.name} ({watcher.query})",
             project_id=watcher.project_id,
-            actor_name=principal.name if principal else "folia-watcher",
+            actor_name="folia-watcher",
             params={"watcher_id": watcher.id},
         )
     )

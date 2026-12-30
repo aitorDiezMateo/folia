@@ -1424,6 +1424,13 @@ class Repository:
                 (token_id,),
             )
 
+    def revoke_agent_tokens_named(self, name: str) -> None:
+        with self.db.connection() as conn:
+            conn.execute(
+                "UPDATE agent_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE name = ? AND revoked_at IS NULL",
+                (name,),
+            )
+
     def revoke_agent_token(self, token_id: str) -> bool:
         with self.db.connection() as conn:
             cur = conn.execute(
@@ -1618,6 +1625,7 @@ class Repository:
             checkpoint=_loads(r["checkpoint_json"], {}),
             result=_loads(r["result_json"], {}),
             error_message=r["error_message"] or "",
+            scopes=_loads(r["scopes_json"], None),
             created_at=str(r["created_at"] or ""),
             started_at=str(r["started_at"] or ""),
             finished_at=str(r["finished_at"] or ""),
@@ -1635,6 +1643,7 @@ class Repository:
         requires_approval: bool = False,
         budget_usd_limit: float = 1.0,
         params: dict[str, Any] | None = None,
+        scopes: list[str] | None = None,
     ) -> AgentRunOut:
         rid = str(uuid.uuid4())
         with self.db.connection() as conn:
@@ -1642,8 +1651,8 @@ class Repository:
                 """
                 INSERT INTO agent_runs (
                     id, kind, goal, project_id, paper_id, actor_name, status,
-                    requires_approval, budget_usd_limit, params_json
-                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+                    requires_approval, budget_usd_limit, params_json, scopes_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
                 """,
                 (
                     rid,
@@ -1655,6 +1664,7 @@ class Repository:
                     int(requires_approval),
                     float(budget_usd_limit),
                     json.dumps(params or {}, ensure_ascii=False),
+                    json.dumps(sorted(scopes)) if scopes is not None else "",
                 ),
             )
             r = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (rid,)).fetchone()

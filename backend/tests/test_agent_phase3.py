@@ -89,10 +89,10 @@ def test_algorithm_spec_offline_llm_mcp_and_cli(
 
     # 2. MCP tool works cleanly
     mcp_spec = asyncio.run(
-        extract_algorithm_spec(paper_id=paper_id, focus="encoder", save_artifact=False)
+        extract_algorithm_spec(paper_id=paper_id, focus="encoder")
     )
     assert mcp_spec["python_skeleton"]
-    assert "artifact_id" not in mcp_spec
+    assert mcp_spec["artifact_id"]
 
     # 3. CLI command returns envelope
     assert (
@@ -208,6 +208,14 @@ def test_a2a_agent_card_tasks_and_token_auth(
     assert {"literature_survey", "claim_verification", "algorithm_spec", "sota_synthesis"} <= skill_ids
     assert card_api["protocol"] == "a2a-1.0"
 
+    # Other programs need a token
+    assert client.post("/a2a/tasks", json={"skill": "claim_verification"}).status_code == 401
+    raw, prefix, digest = generate_token()
+    Repository(db).create_agent_token(
+        name="a2a-peer", token_prefix=prefix, token_hash=digest, scopes=["read", "discover", "write"], daily_budget_usd=0.0
+    )
+    client.headers["Authorization"] = f"Bearer {raw}"
+
     # Unknown skill returns structured error
     r_bad = client.post("/a2a/tasks", json={"skill": "nonexistent"})
     assert r_bad.status_code == 400
@@ -249,6 +257,7 @@ def test_a2a_agent_card_tasks_and_token_auth(
             }
         }
     )
+    del client.headers["Authorization"]
     r_unauth = client.post("/a2a/tasks", json={"skill": "claim_verification", "goal": "test"})
     assert r_unauth.status_code == 401
 
