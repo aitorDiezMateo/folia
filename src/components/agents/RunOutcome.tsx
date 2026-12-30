@@ -23,18 +23,39 @@ export const RunOutcome: React.FC<{ run: AgentRun }> = ({ run }) => {
   const papersById = useFoliaStore((s) => s.allPapersById);
   const openPaperTab = useFoliaStore((s) => s.openPaperTab);
   const openStudioArtifact = useFoliaStore((s) => s.openStudioArtifact);
+  const projects = useFoliaStore((s) => s.projects);
+  const activeProjectId = useFoliaStore((s) => s.activeProjectId);
+  const selectProject = useFoliaStore((s) => s.selectProject);
+  const openLibraryTab = useFoliaStore((s) => s.openLibraryTab);
 
   // A run paused for approval keeps what it found in the checkpoint, which is what the reader is approving.
   const result = Object.keys(run.result || {}).length ? run.result : run.checkpoint || {};
   if (!Object.keys(result).length) return null;
 
   const candidates = list(result.candidates || result.new_candidates);
-  const evidence = list(result.evidence);
+  // Runs from before version 2 kept `evidence` and a verdict; now they return passages and leave the verdict to you.
+  const passages = [
+    ...list(result.passages),
+    ...list(result.evidence).map((item) => ({
+      paper_id: item.paper_id,
+      paper_title: item.paper_title,
+      quote: item.verbatim_excerpt,
+      page: item.page_number,
+    })),
+  ] as Array<Record<string, any>>;
+  const table = result.table_id && result.markdown ? result : null;
+  const tableProject = table ? projects.find((p) => p.id === table.project_id) : undefined;
   const errors = list(result.errors);
   const imported: string[] = Array.isArray(result.imported_paper_ids) ? result.imported_paper_ids : [];
   const synthesis = String(result.sota?.synthesis || result.synthesis || '');
   const artifactId = String(result.artifact?.id || result.artifact_id || '');
   const summary = String(result.algorithm_name ? result.summary || '' : '');
+
+  const openTable = async () => {
+    if (!table || !tableProject) return;
+    if (tableProject.id !== activeProjectId) await selectProject(tableProject.id);
+    openLibraryTab('tables', table.table_id);
+  };
 
   const openArtifact = () => {
     openPaperTab(run.paper_id);
@@ -59,28 +80,44 @@ export const RunOutcome: React.FC<{ run: AgentRun }> = ({ run }) => {
         </div>
       )}
 
-      {evidence.length > 0 && (
+      {passages.length > 0 && (
         <section>
           <h3 className="text-xs font-medium text-ink-2">{t('agents.outcome.evidence')}</h3>
           <ul className="mt-2 space-y-3">
-            {evidence.slice(0, SHOWN).map((item, i) => (
-              <li key={item.chunk_id || i}>
-                <p className="line-clamp-3 max-w-[72ch] font-serif text-[14.5px] text-ink">{item.verbatim_excerpt}</p>
+            {passages.slice(0, SHOWN).map((item, i) => (
+              <li key={i}>
+                <p className="line-clamp-4 max-w-[72ch] font-serif text-[14.5px] text-ink">{item.quote}</p>
+                {item.warning && <p className="mt-0.5 max-w-[72ch] text-xs text-warn">{item.warning}</p>}
                 <Button
                   variant="link"
                   size="sm"
                   className="mt-0.5 max-w-full"
                   disabled={!papersById[item.paper_id]}
-                  onClick={() => openPaperTab(item.paper_id, item.page_number || undefined)}
+                  onClick={() => openPaperTab(item.paper_id, item.page || undefined)}
                 >
                   <span className="truncate">{item.paper_title}</span>
-                  {item.page_number && (
-                    <span className="shrink-0 tabular-nums">{t('agents.outcome.page', { page: item.page_number })}</span>
+                  {item.page && (
+                    <span className="shrink-0 tabular-nums">{t('agents.outcome.page', { page: item.page })}</span>
                   )}
                 </Button>
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {Array.isArray(result.passages) && passages.length === 0 && (
+        <p className="text-ink-2">{t('agents.outcome.noPassages')}</p>
+      )}
+
+      {table && (
+        <section>
+          <MarkdownRenderer content={String(table.markdown)} className="!max-w-none !text-[13px] !leading-normal" />
+          {tableProject && (
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void openTable()}>
+              {t('agents.outcome.openTable')}
+            </Button>
+          )}
         </section>
       )}
 

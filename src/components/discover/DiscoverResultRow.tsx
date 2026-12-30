@@ -92,6 +92,7 @@ export const DiscoverResultRow: React.FC<DiscoverResultRowProps> = ({
   const summaryLine = (candidate.why_relevant || candidate.tldr || '').trim();
   const externalUrl = candidateExternalUrl(candidate);
   const hasAbstract = Boolean(candidate.abstract?.trim());
+  const passages = (candidate.passages || []).filter((p) => p.text.trim()).slice(0, 2);
 
   const metaParts = [
     [candidate.venue, candidate.year].filter(Boolean).join(', '),
@@ -141,6 +142,18 @@ export const DiscoverResultRow: React.FC<DiscoverResultRowProps> = ({
         <p className={`mt-2 max-w-[78ch] text-sm leading-relaxed text-ink ${expanded ? '' : 'line-clamp-2'}`}>
           {summaryLine}
         </p>
+      )}
+
+      {passages.length > 0 && (
+        <div className="mt-2.5 max-w-[78ch] space-y-1.5 border-l border-line-strong pl-3">
+          <p className="text-xs font-medium text-ink-2">{t('discover.passages')}</p>
+          {passages.map((passage) => (
+            <blockquote key={passage.text} className="text-[13px] leading-relaxed text-ink-2">
+              <p className={expanded ? '' : 'line-clamp-2'}>{passage.text}</p>
+              {passage.section && <footer className="text-xs text-ink-3">{passage.section}</footer>}
+            </blockquote>
+          ))}
+        </div>
       )}
 
       {expanded && hasAbstract && (

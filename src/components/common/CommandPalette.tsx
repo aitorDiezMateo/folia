@@ -18,6 +18,7 @@ import {
   Settings,
   Sun,
   Table2,
+  ClipboardList,
   Workflow,
 } from 'lucide-react';
 import { searchable } from '../../services/platform';
@@ -116,6 +117,8 @@ const Palette: React.FC = () => {
         icon: <Bot className={ICON} />,
         run: () => s.openAgents(),
       },
+      { id: 'review', group: g, label: t('review.title'), icon: <ClipboardList className={ICON} />, run: () => s.openLibraryTab('review') },
+      { id: 'tables', group: g, label: t('tables.title'), icon: <Table2 className={ICON} />, run: () => s.openLibraryTab('tables') },
       { id: 'sota', group: g, label: t('library.sotaMatrix'), icon: <Table2 className={ICON} />, run: () => s.setSotaModalOpen(true) },
       {
         id: 'theme',
