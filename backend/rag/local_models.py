@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import numpy as np
 
-from backend.config import settings
+from backend.config import install_dir, settings
 
 logger = logging.getLogger(__name__)
 
@@ -135,8 +135,8 @@ def _model_roots() -> list[Path]:
     roots: list[Path] = []
     if os.environ.get("FOLIA_MODEL_DIR"):
         roots.append(Path(os.environ["FOLIA_MODEL_DIR"]))
-    if getattr(sys, "frozen", False):  # shipped next to the packaged sidecar
-        roots.append(Path(sys.executable).resolve().parent / "models")
+    if getattr(sys, "frozen", False):  # shipped with the installer
+        roots.append(install_dir() / "models")
     roots.append(settings.data_dir / "models")
     return roots
 

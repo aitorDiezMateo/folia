@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from backend import __version__
 from backend.agent.auth import AgentActionError
-from backend.config import settings
+from backend.config import install_dir, settings
 
 ENTRY = "folia"
 BACKUP_SUFFIX = ".before-folia"
@@ -38,7 +38,7 @@ def bridge_executable() -> Path | None:
     if explicit := os.environ.get("FOLIA_BRIDGE_EXE"):
         return Path(explicit)
     if getattr(sys, "frozen", False):
-        found = Path(sys.executable).resolve().parent / _BRIDGE_NAME
+        found = install_dir() / _BRIDGE_NAME
         return found if found.is_file() else None
     built = _REPO_ROOT / "src-tauri" / "target" / "release" / _BRIDGE_NAME
     return built if built.is_file() else None

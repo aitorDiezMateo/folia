@@ -14,7 +14,7 @@ from typing import Any
 
 from backend import __version__
 from backend.agent.auth import LOCAL_TOKEN_NAME, generate_token, hash_token
-from backend.config import settings
+from backend.config import install_dir, settings
 from backend.db.repositories import Repository
 
 BRIDGE_FILE = "bridge.json"
@@ -31,7 +31,7 @@ def app_executable() -> str:
         return explicit
     if not getattr(sys, "frozen", False):
         return ""
-    folder = Path(sys.executable).resolve().parent
+    folder = install_dir()
     names = ("folia.exe", "Folia.exe") if sys.platform == "win32" else ("folia", "Folia")
     return next((str(folder / n) for n in names if (folder / n).is_file()), "")
 

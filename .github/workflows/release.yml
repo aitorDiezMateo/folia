@@ -27,7 +27,7 @@ jobs:
       - name: Fetch the search model that ships with the installer
         run: uv run --project backend python scripts/fetch-model.py
       - name: Build standalone Python sidecar
-        run: uv run --project backend python scripts/build-sidecar.py --target x86_64-pc-windows-msvc
+        run: uv run --project backend python scripts/build-sidecar.py
       - name: Smoke-test standalone Python sidecar
         shell: pwsh
         run: |
@@ -35,7 +35,7 @@ jobs:
           New-Item -ItemType Directory -Force $tmpData | Out-Null
           $env:FOLIA_DATA_DIR = $tmpData
           $env:FOLIA_PORT = "8765"
-          $exe = Resolve-Path "src-tauri\binaries\folia-sidecar-x86_64-pc-windows-msvc.exe"
+          $exe = Resolve-Path "src-tauri\binaries\folia-sidecar\folia-sidecar.exe"
           $proc = Start-Process -FilePath $exe -PassThru -NoNewWindow
           try {
             $ok = $false

@@ -20,6 +20,12 @@ def _default_data_dir() -> Path:
     return Path(__file__).resolve().parent.parent / ".folia"
 
 
+def install_dir() -> Path:
+    """The packaged app's folder: it holds the window, the bridge, the model and ``sidecar/``."""
+    folder = Path(sys.executable).resolve().parent
+    return folder.parent if folder.name == "sidecar" else folder
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FOLIA_", env_file=".env", extra="ignore")
 

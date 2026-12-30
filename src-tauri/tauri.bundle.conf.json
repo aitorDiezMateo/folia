@@ -2,7 +2,9 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "resources": {
-      "models/embeddinggemma-2/*": "models/embeddinggemma-2/"
+      "binaries/folia-sidecar/": "sidecar/",
+      "models/embeddinggemma-2/*": "models/embeddinggemma-2/",
+      "licenses/embeddinggemma-2/*": "models/embeddinggemma-2/"
     }
   }
 }

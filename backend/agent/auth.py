@@ -167,7 +167,7 @@ def resolve_principal_from_headers(
             raise AgentActionError(
                 "TOKEN_REQUIRED",
                 "Authentication token is required for this endpoint.",
-                "In Folia, open Settings -> MCP & Agents and connect this program, or create a token "
+                "In Folia, open Settings -> Agent apps and connect this program, or create a token "
                 "there and send it as 'Authorization: Bearer folia_tok_...'.",
                 http_status=401,
             )
@@ -185,7 +185,7 @@ def resolve_principal_from_headers(
         raise AgentActionError(
             "INVALID_TOKEN",
             "The provided agent token is invalid or has been revoked.",
-            "Verify the token or issue a new one from Settings -> MCP & Agents (or `folia tokens create`).",
+            "Verify the token or issue a new one from Settings -> Agent apps (or `folia tokens create`).",
             http_status=401,
         )
     repo.touch_agent_token(tok.id)
@@ -219,7 +219,7 @@ def require_scope(scope: str) -> AgentPrincipal:
             "INSUFFICIENT_SCOPE",
             f"Agent '{principal.name}' lacks required scope '{scope}'.",
             f"Tell the user: this needs the '{scope}' permission, which they can grant in Folia, "
-            "Settings -> MCP & Agents. Do not try to work around it.",
+            "Settings -> Agent apps. Do not try to work around it.",
             http_status=403,
         )
     return principal

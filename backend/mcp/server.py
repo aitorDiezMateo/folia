@@ -677,7 +677,7 @@ def _as_tool(tool: _Tool) -> Callable[..., Any]:
         except BudgetExceededError as exc:
             raise ToolError(
                 f"{exc} Tell the user: they can allow agents to use their AI provider in Folia, "
-                "Settings, MCP & Agents."
+                "Settings, Agent apps."
             ) from exc
         image = result.pop(_IMAGE, None)
         blocks: list[Any] = [

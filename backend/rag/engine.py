@@ -12,8 +12,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from sklearn.cluster import KMeans
-from sklearn.feature_extraction.text import TfidfVectorizer
 
 from backend.db.database import INDEX_VERSION, Database
 from backend.db.models import PaperOut, SearchHit, TopicGroupCreate, TopicGroupOut
@@ -328,6 +326,8 @@ class HybridRAGEngine:
         try:
             return await self.embedder.embed_documents(texts, self.repo.get_all_settings())
         except ModelUnavailable:
+            from sklearn.feature_extraction.text import TfidfVectorizer
+
             return (
                 TfidfVectorizer(sublinear_tf=True, stop_words=list(STOPWORDS))
                 .fit_transform(texts)
@@ -350,6 +350,8 @@ class HybridRAGEngine:
             k = 1
         else:
             k = min(max(2, int(round(np.sqrt(n)))), min(6, n))
+            from sklearn.cluster import KMeans  # slow to load, and only needed here
+
             km = KMeans(n_clusters=k, n_init=10, random_state=42)
             labels = km.fit_predict(paper_vecs).tolist()
 

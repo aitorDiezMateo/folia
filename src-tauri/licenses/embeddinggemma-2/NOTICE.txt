@@ -1,0 +1,5 @@
+EmbeddingGemma 2, by Google. Licensed under the Apache License 2.0 (see LICENSE.txt).
+https://huggingface.co/google/embeddinggemma-2
+
+Folia ships the unmodified 4-bit ONNX files published by the ONNX Community:
+https://huggingface.co/onnx-community

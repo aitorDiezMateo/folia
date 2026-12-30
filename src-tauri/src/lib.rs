@@ -31,7 +31,7 @@ fn sidecar_binary_path() -> Option<PathBuf> {
     } else {
         "folia-sidecar"
     };
-    let candidate = dir.join(name);
+    let candidate = dir.join("sidecar").join(name);
     if candidate.is_file() {
         Some(candidate)
     } else {
@@ -48,7 +48,7 @@ fn configure_no_window(cmd: &mut Command) -> &mut Command {
 }
 
 fn spawn_python_sidecar() -> Option<Child> {
-    // 1. Prefer bundled standalone sidecar binary placed next to the Tauri executable.
+    // 1. Prefer the bundled service, in its folder next to the Tauri executable.
     if let Some(bin_path) = sidecar_binary_path() {
         let mut cmd = Command::new(bin_path);
         configure_no_window(&mut cmd);
