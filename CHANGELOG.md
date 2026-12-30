@@ -3,11 +3,36 @@
 All notable changes to Folia are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Search by meaning, in both languages.** EmbeddingGemma 2 ships with the installer and runs on your computer. You can ask in Spanish and find passages in English papers. [Search benchmarks](docs/search-benchmarks.md) compares it with 1.0 on public test sets, and the same test runs on every change.
+- **Agent apps in one click.** Settings, Agent apps connects Claude Desktop, Claude Code, Cursor and others. The new `folia-mcp` program opens Folia when an agent needs it. Claude Desktop can also install a `.mcpb` file.
+- **Checks for your writing.** `find_evidence` gives the passages closest to a claim, `check_quotes` finds quotes that are not in the paper, and `check_references` finds references that do not exist or do not match.
+- **Paper notices.** Folia warns you when a paper in your library is retracted, corrected or has a newer version.
+- **Review log.** Save a search, record what you include or exclude and why, repeat it later to see what is new, and export it.
+- **Extraction tables.** Compare papers in a table where each cell keeps its quote and page. Folia rejects a quote that is not in the paper.
+- Discover looks for passages inside papers when OpenAlex allows it, and says when its daily quota runs out.
+
+### Changed
+- Agents no longer get a verdict on a claim. They get passages, their pages and how close each one is.
+- Without a search model, Folia searches by words and says so. It used to fill in with vectors that carried no meaning.
+
+### Fixed
+- Passages now carry the page they are really on. On five test papers, 23% pointed to the wrong page.
+- `compare_papers` failed on every call. `extraction_table` replaces it.
+
+- The desktop app starts in about 3 seconds instead of 13, and no longer leaves about 300 MB in the temporary folder every time it closes.
+
+### Security
+- **Agents need a token to connect, also in libraries from 1.0.** If an app connects through `http://127.0.0.1:8765/mcp` without one, connect it again from Settings, Agent apps.
+- Agents cannot approve their own runs, connect programs or change settings.
+
 ## [1.0.0] - 2026-12-29
 
 ### Added
 - **Standalone Windows Desktop Packaging (Tauri v2 + PyInstaller Sidecar):**
-  - Bundled FastAPI/SQLite/PyMuPDF/`sqlite-vec` backend via `scripts/build-sidecar.py` and `externalBin`.
+  - Bundled FastAPI, SQLite and PyMuPDF backend, built with `scripts/build-sidecar.py`.
   - Automatic OS-standard data directory when running packaged (`%LOCALAPPDATA%\Folia` on Windows, `~/Library/Application Support/Folia` on macOS, `~/.local/share/folia` on Linux), overridable via `FOLIA_DATA_DIR`.
   - Silent Windows sidecar launch (`CREATE_NO_WINDOW`), port pre-check, and clean process-tree teardown on exit.
   - Release workflow builds and smoke-tests the standalone Windows sidecar before packaging `.exe` (NSIS) and `.msi` installers.

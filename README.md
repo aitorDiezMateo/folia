@@ -6,10 +6,10 @@
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Python%203.12-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![SQLite](https://img.shields.io/badge/SQLite-sqlite--vec%20%2B%20FTS5-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Folia combines a clean, distraction-free editorial reader with an interactive visual Studio, federated academic search, and Hybrid RAG — all backed by a single local SQLite database. Your PDFs, highlights, generated visuals, notes, and API keys stay on your machine.
+Folia combines a clean, distraction-free editorial reader with an interactive visual Studio, federated academic search, and a bilingual search by meaning that runs on your computer, all backed by a single local SQLite database. Your PDFs, highlights, generated visuals, notes, and API keys stay on your machine.
 
 ![Folia Split Reader — Original PDF, Living Paper, and grounded Copilot](docs/screenshots/split-reader.png)
 
@@ -22,14 +22,19 @@ Folia combines a clean, distraction-free editorial reader with an interactive vi
 - **Visual, AI-Native Reading** — Extracts original PDF figures with *"What to look for"* explanations, embeds interactive diagrams/charts/simulations directly into sections, and supports live `folia-flow`, `folia-chart`, and sandboxed `folia-anim` blocks in both Living Paper and Copilot.
 - **Cost & Rate-Limit Transparency** — Profile-based routing (`fast` / `balanced` / `frontier`), live provider model catalogs, Anthropic prompt caching, `Eco / Balanced / Auto` budget modes, local **Ollama** routing for free fast tasks, and a live **Usage & savings** panel.
 - **AI-Assisted Paper Discovery** — Federated search across **OpenAlex**, **Semantic Scholar**, **arXiv**, and **Crossref** with conceptual multi-facet planning, honest coverage verdicts (`high` / `partial` / `none`), gap notes, project-aware recommendations, simultaneous local library co-search, 1-click topic watchers, citation snowballing, and legal Open Access PDF downloads (plus **Unpaywall** fallback).
-- **Agent-First Infrastructure (Dual Human + Agent)** — Exposes a bimodal CLI (`folia --json`), **MCP 2.0** (Streamable HTTP `/mcp` + `stdio`, 15 tools, 7 resources, 4 prompts), `agent-kit/SKILL.md`, typed Python SDK, scoped bearer tokens with spend caps, an **Agent Hub** tab for headless runs/reviews/watchers, **Paper → Code** algorithm specs, and an **A2A** Agent Card (`/.well-known/agent.json`).
+- **Search That Understands the Question** — Ask in Spanish and find it in an English paper. The model ships with the installer, needs no key and sends nothing out. How good it is, and where it is not, is measured in [`docs/search-benchmarks.md`](docs/search-benchmarks.md).
+- **Evidence You Can Check** — Every passage carries its real PDF page. Folia checks quotes word for word, checks references against public registries, and tells you when a paper you use is retracted, corrected or has a new version.
+- **Reviews With a Paper Trail** — A log of searches and decisions you can export for the methods section, and extraction tables in which every value filled in by a model or an agent has a literal quote behind it.
+- **Works With Your Agent** — Connect Claude Code, Claude Desktop, Cursor, Antigravity, VS Code or Codex with one click. **MCP** with 20 tools, 6 resources and 5 prompts, plus a command line, a typed Python SDK and an **A2A** agent card. Agents cannot spend your money unless you allow it.
 
 ---
 
 ## Feature Showcase
 
 ### 1. Multi-Project Library & Hybrid RAG
-Organize independent research projects with N:M color-coded topic groups (manual or one-click AI clustering), reading statuses, inline summaries, and quick notes. Search across the active project or entire workspace using local **vector (`sqlite-vec`) + BM25 (`FTS5`) Hybrid RAG with Reciprocal Rank Fusion (RRF)**. Paste a DOI or arXiv ID straight into the omnibar to import instantly.
+Organize independent research projects with N:M color-coded topic groups (manual or one-click AI clustering), reading statuses, inline summaries, and quick notes. Search across the active project or entire workspace by meaning and by words at once, with a local bilingual model and SQLite full-text search. Paste a DOI or arXiv ID straight into the omnibar to import instantly.
+
+Each project also has a **Review log** (searches, decisions, reasons, export) and **Tables** that compare papers with a quote and a page behind each value.
 
 ![Folia Multi-Project Library](docs/screenshots/library.png)
 
@@ -59,7 +64,7 @@ Turn any paper, section, figure, PDF capture, or group of papers into persistent
 ### 4. Discover — AI-Assisted Academic Search & Snowballing
 Find real, verified papers without hallucinated references:
 - **Conceptual AI Search & Honest Coverage:** Describe a research question or niche multi-concept idea in English or Spanish. Folia decomposes it into complementary queries, tags **Direct match** vs. **Related angle**, writes a grounded summary with an honest coverage verdict (**Strong** / **Partial** / **No direct match**), highlights missing gaps, suggests clickable follow-up queries, and lets you click **Watch this topic**.
-- **Project-Aware Recommendations & Local Co-Search:** Opening Discover shows **Recommended for `<Project>`** (24h cached by library fingerprint via Semantic Scholar Recommendations + OpenAlex + arXiv). Every search also runs zero-cost Hybrid RAG locally to surface **Already in your library** matches with 1-click PDF jump.
+- **Project-Aware Recommendations & Local Co-Search:** Opening Discover shows **Recommended for `<Project>`** (24h cached by library fingerprint via Semantic Scholar Recommendations + OpenAlex + arXiv). Every search also looks through your library at no cost to surface **Already in your library** matches with 1-click PDF jump.
 - **Clear PDF Availability:** Every result flags **`PDF`** (direct legal OA download), **`OA · PDF?`** (Unpaywall lookup on import), or **`DOI`** (paywalled — imports verified metadata ready for **`Attach PDF`**).
 - **Citation Snowballing:** Jump into **Cited by** (OpenAlex sorted by citations), **References**, and **Related** with a navigable breadcrumb trail — accessible from Discover, the Library, and Living Paper.
 
@@ -68,7 +73,7 @@ Find real, verified papers without hallucinated references:
 ---
 
 ### 5. Agent-First Infrastructure & Agent Hub
-Folia exposes its core engine to both humans and autonomous agents over **MCP 2.0** (Streamable HTTP `/mcp` and `stdio`, 15 tools, 7 resources, 4 prompts), a bimodal **CLI** (`folia --json`), a typed **Python SDK** (`backend.sdk`), **Paper → Code** algorithm specs, scheduled **literature watchers**, and an **A2A** Agent Card (`/.well-known/agent.json`). The **Agent Hub** tab lets you launch capped headless runs, approve checkpoints, review/accept/discard agent contributions, manage watchers, and inspect the audit trail.
+Agents use the same engine as you: they search the library, quote it with the page, check references and quotes, keep the review log and fill extraction tables. They connect over **MCP**, a **command line** (`folia --json`), a typed **Python SDK** (`backend.sdk`) or **A2A** (`/.well-known/agent.json`). The **Agent Hub** tab lets you launch capped headless runs, approve checkpoints, review/accept/discard agent contributions, manage watchers, and inspect the audit trail.
 
 ![Folia Agent Hub in Light mode](docs/screenshots/agent-hub.png)
 
@@ -80,17 +85,18 @@ Folia exposes its core engine to both humans and autonomous agents over **MCP 2.
 flowchart LR
     UI["React 19 + TS + Tailwind\n(Vite / Tauri v2 Desktop)"]
     API["FastAPI Sidecar\n(127.0.0.1:8765)"]
-    DB["SQLite + sqlite-vec + FTS5\n(.folia/folia.db)"]
+    DB["SQLite + FTS5\n(.folia/folia.db)"]
+    EMB["Local search model\n(ONNX, EN / ES)"]
     LLM["3-Layer AI Router\n(Cloud APIs · Ollama/LM Studio · CLI)"]
     ACAD["Academic APIs\n(OpenAlex · S2 · arXiv · Crossref · Unpaywall)"]
-    MCP["Agent Surfaces\n(MCP 2.0 · CLI · Python SDK · A2A)"]
+    MCP["Agent Surfaces\n(MCP · CLI · Python SDK · A2A)"]
 
     UI <-->|"REST + SSE Streaming"| API
     API <--> DB
+    API <--> EMB
     API <--> LLM
     API <--> ACAD
     MCP <--> API
-    MCP <--> DB
 ```
 
 | Layer | Technologies |
@@ -98,7 +104,7 @@ flowchart LR
 | **Desktop & UI** | Tauri v2, React 19, TypeScript, Tailwind CSS v4, Zustand, i18next (`EN` / `ES`) |
 | **Document & Visuals** | PDF.js, PyMuPDF (`pymupdf`), `@xyflow/react`, `elkjs`, Recharts, KaTeX, `react-markdown` |
 | **Backend Sidecar** | Python 3.12, FastAPI, Pydantic, `httpx`, `uv` |
-| **Local Storage & RAG** | SQLite (WAL), `sqlite-vec` (vector search), FTS5 (BM25), Reciprocal Rank Fusion |
+| **Local Storage & Search** | SQLite (WAL), FTS5 (BM25), EmbeddingGemma 2 on ONNX Runtime, NumPy vector search |
 | **AI Providers** | Anthropic, OpenAI, Google Gemini, Ollama, LM Studio, experimental `claude -p` / `gemini -p` |
 | **Academic Search** | OpenAlex, Semantic Scholar Graph & Recommendations, arXiv Atom API, Crossref, Unpaywall |
 
@@ -107,12 +113,12 @@ flowchart LR
 ## Quick Start
 
 ### Desktop Installers (Windows)
-Download the latest standalone `.exe` (NSIS) or `.msi` installer from GitHub Releases — the Python sidecar is bundled inside (`%LOCALAPPDATA%\Folia` stores your local database, PDFs, and settings). On macOS and Linux, run from source below. See [`CHANGELOG.md`](CHANGELOG.md) for release notes.
+Download the latest standalone `.exe` (NSIS) or `.msi` installer from GitHub Releases — the Python sidecar and the search model are bundled inside (`%LOCALAPPDATA%\Folia` stores your local database, PDFs, and settings). On macOS and Linux, run from source below. See [`CHANGELOG.md`](CHANGELOG.md) for release notes.
 
 ### Prerequisites
 - **Node.js** ≥ 20 and `npm`
 - **Python 3.12** and **[uv](https://docs.astral.sh/uv/)**
-- *(Optional)* **[Ollama](https://ollama.com/)** for free local `fast` tasks and embeddings (`qwen2.5:7b` + `nomic-embed-text`)
+- *(Optional)* **[Ollama](https://ollama.com/)** for free local `fast` tasks (`qwen2.5:7b`)
 - *(Optional)* **Rust / Cargo** to launch or package the native Tauri v2 desktop app
 
 ### 1. Install dependencies
@@ -131,6 +137,8 @@ Terminal 2 — Vite frontend (`http://localhost:1420`):
 ```powershell
 npm run dev
 ```
+
+The first time, open **Settings → General** and download the search model (207 MB). Without it, Folia searches by words only.
 
 *(With Rust installed, launch the native desktop shell via `npx tauri dev`.)*
 
@@ -151,21 +159,14 @@ uv run --project backend ruff check backend
 uv run --project backend pytest backend/tests -v
 ```
 
-### 5. Connect agents (MCP 2.0, CLI, SDK & A2A)
+### 5. Connect your agent
+Open **Settings → Agent apps** and choose **Connect** next to your app, then restart it. Folia opens by itself when the agent needs it. For any other app, the same screen has the configuration to copy and a `.mcpb` extension to download.
+
 ```powershell
-# Bimodal agent CLI
+# Command line for agents with a shell
 uv run --project backend folia --agent-manifest
-
-# MCP 2.0 Streamable HTTP (served automatically by the backend)
-#   http://127.0.0.1:8765/mcp
-
-# MCP 2.0 stdio server
-uv run --project backend python -m backend.mcp.server
-
-# A2A Agent Card
-#   http://127.0.0.1:8765/.well-known/agent.json
 ```
-See [`agent-kit/SKILL.md`](agent-kit/SKILL.md) and [`docs/mcp-and-architecture.md`](docs/mcp-and-architecture.md) for tokens, scopes, autonomous runs, literature watchers, and Paper → Code specs.
+See [`agent-kit/SKILL.md`](agent-kit/SKILL.md) for how an agent should work with Folia, and [`docs/mcp-and-architecture.md`](docs/mcp-and-architecture.md) for the tools, permissions and tokens.
 
 ---
 
@@ -177,7 +178,8 @@ See [`agent-kit/SKILL.md`](agent-kit/SKILL.md) and [`docs/mcp-and-architecture.m
 | [AI Providers & Cost Control](docs/ai-providers-and-cost-control.md) | Cloud & Ollama setup, profile routing, prompt caching, budget modes, and live rate limits |
 | [Discover & Academic APIs](docs/discover-and-academic-apis.md) | AI vs. Keyword search, citation snowballing, OA PDF cascade, caching, and API keys |
 | [Studio 2.0 & Living Paper](docs/studio-and-living-paper.md) | Extracted figures, inline visual blocks, interactive labs, refinement, pinning, and exports |
-| [MCP Server & Architecture](docs/mcp-and-architecture.md) | Technical architecture, SQLite schema, Hybrid RAG, REST routes, and MCP client config |
+| [Agents, MCP & Architecture](docs/mcp-and-architecture.md) | Connecting agent apps, tools, permissions, search pipeline, SQLite schema, and REST routes |
+| [Search Benchmarks](docs/search-benchmarks.md) | How good the search is, how it was measured, and its limits |
 | [Full Technical Spec](docs/spec.md) | Original functional and technical specification |
 
 ---
@@ -185,6 +187,8 @@ See [`agent-kit/SKILL.md`](agent-kit/SKILL.md) and [`docs/mcp-and-architecture.m
 ## Privacy & Security
 - All API keys (AI providers and academic search) are saved exclusively in your local gitignored `.folia/folia.db`, masked in responses (`••••XXXX`), and never committed to source control.
 - Generated HTML simulations and `folia-anim` blocks execute inside sandboxed iframes (`sandbox="allow-scripts"`, no `allow-same-origin`) with a strict Content Security Policy blocking network access.
+- The local service answers only to this computer. Programs that connect to `/mcp` by address need a token, and agents cannot spend with your saved keys unless you allow it.
+- To tell you about retractions and new versions, Folia looks up the DOI or arXiv number of each paper in Crossref and arXiv once a week. You can turn this off in **Settings → Academic search**.
 - Folia only downloads PDFs from legal Open Access sources; paywalled papers save verified metadata with a direct publisher link and **Attach PDF**.
 
 ## License

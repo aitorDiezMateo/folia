@@ -14,9 +14,10 @@ Click the **Discover** tab next to **Library** (or press `Ctrl+K` → **Discover
    - **Keyword** — Runs your exact query directly against the selected APIs with zero LLM tokens spent. Clicking any executed query chip also re-runs it in Keyword mode.
    - **Direct DOI / arXiv ID** — Paste a DOI (`10.1016/...`) or arXiv ID (`1706.03762`) to jump straight to the exact record without running AI planning.
 3. **Project-aware recommendations:** Before you type a search, Discover shows **Recommended for `<Project>`** — powered by Semantic Scholar multi-paper recommendations, OpenAlex citations, and thematic search, cached for 24h per project library fingerprint and tailored with 4 clickable exploration prompts. Blank starter projects show default examples without spending API quota.
-4. **Simultaneous local library co-search:** Every Discover search also runs zero-cost Hybrid RAG locally in parallel, surfacing **Already in your library (N)** matches (excluding `References` noise and deduplicated by title) with 1-click **Open** directly to the matching PDF page.
+4. **Simultaneous local library co-search:** Every Discover search also looks through your library in parallel, at no cost, surfacing **Already in your library (N)** matches (excluding `References` noise and deduplicated by title) with 1-click **Open** directly to the matching PDF page.
 5. **Filter & sort instantaneously:** Use the year presets (`Any` / `1y` / `3y` / `5y` / `From`), **PDF available only**, **Sort** (`Relevance`, `Most cited`, `Most recent`), and source toggles (**OpenAlex**, **Semantic Scholar**, **arXiv**). Filtering and sorting update visible results immediately; click **Re-run with filters** to fetch a fresh full page from the upstream APIs.
-6. **Landscape Synthesis (on demand):** Click **Synthesize results** to generate a grounded Markdown overview covering dominant methods, foundational vs. recent papers, and open research gaps.
+6. **Save to review log:** Keeps the words you used, the date and what each source returned in the project's **Review log**. There you decide which papers stay and why, repeat the search months later to see what is new, and export everything for the methods section.
+7. **Landscape Synthesis (on demand):** Click **Synthesize results** to generate a grounded Markdown overview covering dominant methods, foundational vs. recent papers, and open research gaps.
 
 ---
 
@@ -38,7 +39,7 @@ Before you click **Import**, each result displays its PDF availability:
 
 | Badge | Meaning | What happens on Import |
 |---|---|---|
-| **`PDF`** | Direct legal Open Access PDF URL found | Downloads and verifies `%PDF`, parses layout & figures, extracts metadata, indexes Hybrid RAG, and updates `.bib`. |
+| **`PDF`** | Direct legal Open Access PDF URL found | Downloads and verifies `%PDF`, parses layout & figures, extracts metadata, makes it searchable, and updates `.bib`. |
 | **`OA · PDF?`** | Marked Open Access without a direct PDF link | Tries **Unpaywall** (if enabled with a contact email) to locate a legal repository PDF; falls back to `metadata-only` if none is downloadable. |
 | **`DOI`** | No public PDF detected (typically paywalled) | Saves verified metadata (`title`, `authors`, `year`, `venue`, `abstract`, `DOI`) tagged `metadata-only`, with a direct link to open the publisher page using your institutional access and an **Attach PDF** button. |
 

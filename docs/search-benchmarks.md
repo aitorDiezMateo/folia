@@ -72,6 +72,23 @@ passages a second, so a paper of 40 passages takes 10 to 20 seconds, in the back
   NFCorpus.
   It says how close a passage is, not whether it supports a claim.
 
+## The lighter model
+
+Settings also offers Bekko a8m, a lighter model. It was measured on the same sets, with the same
+method:
+
+| Test set | Language | Measure | EmbeddingGemma 2 | Bekko a8m | Text only |
+|---|---|---|---:|---:|---:|
+| SciFact | English | nDCG@10 | **0.837** | 0.720 | 0.686 |
+| SciFact sample | Spanish questions | nDCG@10 | **0.790** | 0.701 | 0.305 |
+| SCIDOCS sample | English | nDCG@10 | **0.392** | 0.390 | 0.337 |
+| SCIDOCS sample | Spanish questions | nDCG@10 | **0.380** | 0.335 | 0.117 |
+| QASPER test | English | MRR | **0.621** | 0.555 | 0.464 |
+| | | evidence found in 8,000 characters | **0.848** | 0.809 | 0.755 |
+
+In these runs it indexed between 1.6 and 4.5 times faster than EmbeddingGemma 2. It suits an old
+computer or a very large library, at the cost of some quality.
+
 A reranker was tried and left out: on scientific questions it added one or two points, within the
 noise of the test, in exchange for a slower search and a further 100 to 270 MB.
 

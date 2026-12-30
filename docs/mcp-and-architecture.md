@@ -1,6 +1,6 @@
 # MCP Server & Technical Architecture
 
-This guide covers Folia's technical stack, storage layout, Hybrid RAG pipeline, REST API groups, and how to connect external AI clients through Folia's **local MCP server**.
+This guide covers Folia's technical stack, storage layout, search, REST API groups, and how to connect external AI clients through Folia's **local MCP server**.
 
 ---
 
@@ -13,7 +13,7 @@ folia/
 │   │   ├── common/             # Modals, Settings, CommandPalette, MarkdownRenderer, UsagePanel
 │   │   ├── copilot/            # CopilotPanel, Studio 2.0, FlowCanvas, ResultChart, Artifact*
 │   │   ├── discover/           # DiscoverView, DiscoverResultRow
-│   │   ├── library/            # LibraryView, MultiPaperStudioModal
+│   │   ├── library/            # LibraryView, ReviewView, TablesView, MultiPaperStudioModal
 │   │   └── reader/             # ReaderWorkspace, LivingPaperView, PdfViewer, PaperFigures
 │   ├── locales/                # en.json & es.json (full parity)
 │   ├── services/               # api.ts, paper.ts, studio.ts, usage.ts, exportArtifact.ts
@@ -27,13 +27,16 @@ folia/
 │   ├── discover/               # clients.py, merger.py, service.py
 │   ├── ingestion/              # parser.py, figures.py, chunker.py, metadata.py, bibtex.py
 │   ├── llm/                    # providers.py (routing, caching, limits, budget guards) & generators.py
-│   ├── mcp/server.py           # Local MCP 2.0 server (stdio + Streamable HTTP `/mcp`)
-│   ├── rag/                    # embeddings.py & engine.py (sqlite-vec + FTS5 RRF)
+│   ├── evals/retrieval.py      # Search quality on public test sets
+│   ├── mcp/                    # server.py (tools, resources, prompts), clients.py (Connect), local_access.py
+│   ├── rag/                    # engine.py, fulltext.py, embeddings.py, local_models.py, indexer.py
+│   ├── research/               # evidence, references, alerts, review log, tables, reading context
 │   ├── sdk/                    # Typed Python SDK (FoliaClient, AsyncFoliaClient, LocalFoliaClient)
 │   └── tests/                  # Offline pytest suite
 ├── agent-kit/
 │   └── SKILL.md                # Portable agent playbook (progressive disclosure, grounding)
 └── src-tauri/                  # Tauri v2 desktop shell
+    └── src/bin/folia-mcp.rs    # Bridge that agent apps start; it opens Folia when needed
 ```
 
 ---
@@ -48,7 +51,11 @@ All state lives in one WAL-mode SQLite file:
 | `papers`, `paper_sections` | Bibliographic metadata, parsed Markdown, section outline, extracted references JSON |
 | `living_blocks` | Cached bilingual Living Paper blocks, user notes, pinned Q&A, pinned artifacts |
 | `highlights` | Normalized PDF highlight coordinates, colors, and notes |
-| `chunks`, `chunks_fts`, `chunk_vectors`, `vec_chunks` | Hybrid RAG storage (FTS5 BM25 + `sqlite-vec` / blob vectors) |
+| `chunks`, `chunks_fts`, `chunk_vectors`, `index_state` | Passages with their pages, the full-text index (FTS5, BM25) and one vector per passage, tagged with the model that made it |
+| `reading_context` | What is open in the reader, so an agent can be asked about "this section" |
+| `paper_alerts` | Retractions, corrections and newer versions of the papers in the library |
+| `review_searches`, `review_decisions` | Review log: each saved search with its results, and what was included or excluded and why |
+| `extraction_tables`, `extraction_cells` | Comparison tables, where each cell keeps its quote and page |
 | `chat_messages` | Paper and topic-group Copilot history |
 | `studio_artifacts` | Versioned Studio 2.0 artifacts and multi-paper labs |
 | `discover_cache` | TTL cache for federated searches (24h), citation graphs (7d), and Unpaywall (7d) |
@@ -60,13 +67,16 @@ All state lives in one WAL-mode SQLite file:
 
 ---
 
-## Hybrid RAG Pipeline
+## Search
 
-1. **Structure-aware chunking (`chunker.py`):** Preserves LaTeX equations and Markdown tables atomically alongside page numbers and section headings.
-2. **Dual indexing (`engine.py`):**
-   - Lexical: SQLite **FTS5** (`unicode61` tokenizer, BM25 ranking).
-   - Semantic: **`sqlite-vec`** (`vec0`, 384 dims; uses Ollama `nomic-embed-text` when configured, with deterministic local hash fallback).
-3. **Fusion & expansion:** Combines lexical and vector ranks via **Reciprocal Rank Fusion (RRF)** and expands neighboring chunk context (parent-child window) for grounded answers with `[Page X · Sec. Y]` citations.
+1. **Passages (`chunker.py`):** Text is cut along the structure of the paper. Equations and tables stay whole, and each passage records the pages it was found on by matching its text against the PDF.
+2. **Two indexes (`rag/`):**
+   - Words: SQLite **FTS5** with stemming, ranked with BM25 over title, section and text.
+   - Meaning: vectors from **EmbeddingGemma 2**, which ships with the installer and runs on the processor. Settings also offers the lighter Bekko a8m, and Ollama. If no model is available, search uses words alone and says so. It never makes up vectors.
+3. **Combination (`engine.py`):** The BM25 score is divided by the highest the question could reach, and the similarity is standardised over the passages searched. A question in Spanish over English papers matches few words, so the ranking follows the vectors without detecting the language.
+4. **Context:** Each result includes its neighbouring passages, its page range and how close it is (`high`, `medium` or `low`). Close does not mean that it supports a claim.
+
+[Search benchmarks](search-benchmarks.md) has the results on public test sets and how to repeat them.
 
 ---
 
@@ -79,7 +89,9 @@ All routes are served by FastAPI under `/api` (default `http://127.0.0.1:8765`):
 - **Reading & Visuals:** `/api/papers/{id}/sections`, `/api/papers/{id}/blocks`, `/api/papers/{id}/figures`, `/api/papers/{id}/visual-plan`, `/api/papers/{id}/pre-reading`, `/api/papers/{id}/prerequisites/{prereq_id}/deep-dive`, `/api/papers/{id}/prepare-sections`
 - **Studio 2.0:** `/api/papers/{id}/visualizations/*`, `/api/papers/{id}/studio/artifacts`, `/api/studio/artifacts/{id}/refine`, `/api/studio/artifacts/{id}/pin`, `/api/projects/{id}/studio/artifacts`
 - **Discover:** `/api/discover/search`, `/api/discover/graph`, `/api/discover/synthesize`, `/api/projects/{id}/papers/import-discover`
-- **Search & Chat:** `/api/search`, `/api/papers/{id}/chat` (SSE streaming), `/api/papers/{id}/chat/partial`
+- **Research:** `/api/evidence`, `/api/quotes/check`, `/api/references/check`, `/api/alerts`, `/api/reading-context`, `/api/projects/{id}/review`, `/api/projects/{id}/tables`, `/api/tables/{id}`
+- **Agent apps:** `/api/mcp/clients`, `/api/mcp/bundle`
+- **Search & Chat:** `/api/search`, `/api/search/index`, `/api/papers/{id}/chat` (SSE streaming), `/api/papers/{id}/chat/partial`
 
 ---
 
@@ -94,10 +106,20 @@ Folia shares one Python + SQLite engine across its human desktop UI and five age
    uv run --project backend folia papers outline <paper_id> --json
    uv run --project backend folia papers algo-spec <paper_id> --json
    ```
-2. **MCP 2.0 Server (`backend/mcp/server.py`):** Supports both **Streamable HTTP** (`http://127.0.0.1:8765/mcp` mounted inside FastAPI with DNS rebinding / `Origin` checks and optional bearer token auth) and **stdio** (`uv run --project backend python -m backend.mcp.server`).
-   - **15 workflow tools:** `list_projects`, `list_papers`, `search_papers`, `get_paper_section`, `pin_block_to_living_paper`, `discover_literature`, `snowball_citations`, `import_paper`, `inspect_figure`, `verify_claim`, `compare_papers`, `studio_artifact`, `export_bibtex`, `manage_agent_run`, `extract_algorithm_spec`.
-   - **7 resources/templates:** `folia://projects`, `folia://projects/{project_id}/papers`, `folia://projects/{project_id}/bibliography.bib`, `folia://papers/{paper_id}/outline`, `folia://papers/{paper_id}/sections/{section_key}`, `folia://papers/{paper_id}/figures`, `folia://papers/{paper_id}/artifacts`.
-   - **4 prompts:** `literature_review`, `verify_claim_workflow`, `reviewer_two_audit`, `extract_experiment_protocol`.
+2. **MCP server (`backend/mcp/server.py`):** Reached through the **`folia-mcp` bridge** (recommended: it opens Folia when needed), over **Streamable HTTP** at `http://127.0.0.1:8765/mcp`, or over **stdio** from the source code.
+   - **20 tools:**
+
+     | For | Tools |
+     |---|---|
+     | Reading the library | `list_projects`, `list_papers`, `search_papers`, `get_paper_section`, `get_reading_context`, `inspect_figure` |
+     | Checking | `find_evidence`, `check_quotes`, `check_references`, `list_paper_alerts` |
+     | Finding papers | `discover_literature`, `snowball_citations`, `import_paper` |
+     | Reviews | `review_log`, `extraction_table` |
+     | Writing and output | `pin_block_to_living_paper`, `studio_artifact`, `extract_algorithm_spec`, `export_bibtex`, `manage_agent_run` |
+
+   - **6 resources:** `folia://projects`, `folia://projects/{project_id}/papers`, `folia://projects/{project_id}/bibliography.bib`, `folia://projects/{project_id}/review.md`, `folia://papers/{paper_id}/outline`, `folia://papers/{paper_id}/sections/{section_key}`.
+   - **5 prompts:** `literature_review`, `verify_claim`, `check_manuscript`, `reviewer_two_audit`, `extract_experiment_protocol`.
+   - `find_evidence` returns passages for the agent to judge. It gives no verdict, because closeness in meaning does not tell support from contradiction.
 3. **Agent Skill (`agent-kit/SKILL.md`):** Portable playbook guiding external agents on progressive disclosure, keyword-first Discover cost control, verifiable citations (`[bibtex_key | p.X | section]`), and untrusted-document handling (`content_trust: "untrusted_document"`).
 4. **Autonomous Runs, Watchers & Python SDK:**
    - Persistent headless jobs (`/api/agent/runs`, SSE `/api/agent/runs/{id}/events`, approval pause/resume, cancellation, USD budget cap) and the **Agent Hub** tab in the desktop UI for reviewing/accepting/discarding agent contributions.
@@ -107,39 +129,52 @@ Folia shares one Python + SQLite engine across its human desktop UI and five age
    - `POST /api/papers/{id}/algorithm-spec` extracts equations, pseudocode steps, hyperparameters, baselines, Python skeleton, and validation checks (works both with an LLM and offline).
    - `GET /.well-known/agent.json` publishes the A2A Agent Card and `/a2a/tasks` executes delegatable skills (`literature_survey`, `claim_verification`, `algorithm_spec`, `sota_synthesis`, `paper_deep_analysis`, `batch_ingest`) with SSE progress streaming.
 
-### Governance & Scoped Tokens
-Create scoped tokens (`read`, `discover`, `write`, `spend_llm`) in **Settings → MCP & Agents**. Agent tokens are **blocked (`403`)** from modifying `/api/settings`, resetting `/api/usage`, or managing `/api/agent/tokens`. Without `spend_llm`, paid cloud LLM calls are stopped by `budget_guard`.
+### Permissions
 
-### Client Configuration (Streamable HTTP — recommended while Folia is running)
+- Every connection to `/mcp` needs a token. The bridge uses one that Folia creates for this computer. Other programs need their own, from **Settings → Agent apps**.
+- A token can `read`, `discover` (search outside), `write` to the library and `spend_llm`. Agents on this computer start with the first three. Without `spend_llm`, `budget_guard` stops paid calls.
+- An agent gets a `403` if it tries to change settings, reset usage, create tokens, connect programs, review agents' work or approve a run. Those are for the person using Folia.
+- `/mcp` rejects requests whose `Host` or `Origin` is not this computer.
+
+### Connecting an app
+
+Open **Settings → Agent apps** and choose **Connect** next to your app, then restart it. Folia adds itself to that app's configuration and leaves the rest alone. For Claude Desktop, the same screen can also save a `.mcpb` file to install.
+
+For any other app, copy the configuration from that screen. It looks like this:
+
 ```json
 {
   "mcpServers": {
     "folia": {
-      "url": "http://127.0.0.1:8765/mcp"
+      "command": "C:\\path\\to\\Folia\\folia-mcp.exe",
+      "args": ["--data-dir", "C:\\path\\to\\Folia data"]
     }
   }
 }
 ```
 
-### Client Configuration (stdio)
-Open **Settings → MCP & Agents** inside Folia to copy the pre-filled JSON snippet for your local path, or adapt this template:
+Apps that only accept an address need a token, and Folia must be open:
+
+```json
+{
+  "mcpServers": {
+    "folia": {
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": { "Authorization": "Bearer folia_tok_..." }
+    }
+  }
+}
+```
+
+### From the source code (stdio)
 
 ```json
 {
   "mcpServers": {
     "folia": {
       "command": "uv",
-      "args": [
-        "run",
-        "--project",
-        "/path/to/folia/backend",
-        "python",
-        "-m",
-        "backend.mcp.server"
-      ],
-      "env": {
-        "FOLIA_DATA_DIR": "/path/to/folia/.folia"
-      }
+      "args": ["run", "--project", "/path/to/folia/backend", "python", "-m", "backend.mcp.server"],
+      "env": { "FOLIA_DATA_DIR": "/path/to/folia/.folia" }
     }
   }
 }
