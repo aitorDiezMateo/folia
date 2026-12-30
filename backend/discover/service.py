@@ -510,6 +510,7 @@ async def search_papers(
     llm_router: LLMRouter,
     *,
     query: str,
+    queries: list[str] | None = None,
     mode: Literal["ai", "keyword", "direct"] = "ai",
     project_id: str | None = None,
     sources: list[str] | None = None,
@@ -523,6 +524,8 @@ async def search_papers(
     force_refresh: bool = False,
     rag: HybridRAGEngine | None = None,
 ) -> dict[str, Any]:
+    """Searches the academic sources. ``queries`` sends those exact words instead of ``query``."""
+    given = [q.strip() for q in queries or [] if q.strip()][:3]
     clean_query = re.sub(r"\s+", " ", (query or "")).strip()
     if not clean_query:
         raise ValueError("Query must not be empty")
@@ -547,6 +550,7 @@ async def search_papers(
             "limit": capped_limit,
             "rerank": bool(rerank) if effective_mode == "ai" else False,
             "language": lang,
+            **({"queries": given} if given else {}),
         },
     )
 
@@ -626,7 +630,7 @@ async def search_papers(
             eff_year_from = year_from
             eff_year_to = year_to
             eff_oa = bool(open_access_only)
-            queries = [clean_query]
+            queries = given or [clean_query]
             plan = {
                 "queries": queries,
                 "concepts": [],

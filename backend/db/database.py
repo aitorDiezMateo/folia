@@ -547,7 +547,7 @@ class Database:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_llm_usage_actor ON llm_usage(actor_type, created_at DESC)"
             )
-            self._upgrade_search_index(conn)
+            self._upgrade_from_v1(conn)
             # Seed default settings if missing
             for key, val in DEFAULT_SETTINGS.items():
                 conn.execute(
@@ -574,8 +574,8 @@ class Database:
 
 
     @staticmethod
-    def _upgrade_search_index(conn: sqlite3.Connection) -> None:
-        """Moves libraries made by earlier versions to the current full-text and vector format."""
+    def _upgrade_from_v1(conn: sqlite3.Connection) -> None:
+        """Moves libraries made by version 1 to the current search format and settings."""
         # Vectors without a model name came from word hashing, which ranked worse than full text.
         conn.execute("DELETE FROM chunk_vectors WHERE model = ''")
         row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'").fetchone()
@@ -594,6 +594,21 @@ class Database:
             conn.execute(
                 "UPDATE app_settings SET value_json = ? WHERE key = 'embeddings'",
                 (json.dumps(DEFAULT_SETTINGS["embeddings"]),),
+            )
+        # Version 1 wrote "no token needed" into every database as its default, so nobody chose it.
+        # Settings saved by version 2 carry `local_agent_scopes`, and what they say about tokens stands.
+        stored = conn.execute("SELECT value_json FROM app_settings WHERE key = 'agent_security'").fetchone()
+        security = json.loads(stored["value_json"] or "{}") if stored else {}
+        if stored and "local_agent_scopes" not in security:
+            defaults = DEFAULT_SETTINGS["agent_security"]
+            security = {
+                **defaults,
+                **security,
+                "require_token_for_mcp": defaults["require_token_for_mcp"],
+                "require_token_for_a2a": defaults["require_token_for_a2a"],
+            }
+            conn.execute(
+                "UPDATE app_settings SET value_json = ? WHERE key = 'agent_security'", (json.dumps(security),)
             )
 
 

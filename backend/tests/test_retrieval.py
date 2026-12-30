@@ -193,6 +193,10 @@ def test_library_from_1_0_is_upgraded(tmp_path: Path) -> None:
     raw.execute("DROP TABLE chunks_fts")
     raw.execute("CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id UNINDEXED, paper_id UNINDEXED, content)")
     raw.execute("UPDATE app_settings SET value_json = '{\"provider\": \"local_hash\"}' WHERE key = 'embeddings'")
+    raw.execute(
+        "UPDATE app_settings SET value_json = "
+        "'{\"require_token_for_mcp\": false, \"daily_agent_budget_usd\": 3.0}' WHERE key = 'agent_security'"
+    )
     raw.commit()
     raw.close()
 
@@ -203,6 +207,12 @@ def test_library_from_1_0_is_upgraded(tmp_path: Path) -> None:
         assert [r[0] for r in found] == ["c"]
         assert conn.execute("SELECT index_version FROM papers").fetchone()[0] < INDEX_VERSION
     assert repo.get_all_settings()["embeddings"]["provider"] == "local"
+    security = repo.get_all_settings()["agent_security"]
+    assert security["require_token_for_mcp"] and security["daily_agent_budget_usd"] == 3.0
+
+    # What the user chooses from now on stays.
+    repo.update_settings({"agent_security": {**security, "require_token_for_mcp": False}})
+    assert not Repository(Database(path)).get_all_settings()["agent_security"]["require_token_for_mcp"]
 
 
 # ---------- Model files ----------

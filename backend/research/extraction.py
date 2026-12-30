@@ -243,7 +243,7 @@ def fill_cells(repo: Repository, table_id: str, cells: list[dict[str, Any]]) -> 
         value, quote = str(cell.get("value") or "").strip(), str(cell.get("quote") or "").strip()
         where = {"paper_id": paper_id, "column": cell.get("column")}
         if paper_id not in papers or column is None:
-            rejected.append({**where, "why": "This paper or column is not in the table."})
+            rejected.append({**where, "reason": "not_in_table", "why": "This paper or column is not in the table."})
             continue
         page: int | None = None
         if value == NOT_REPORTED or not value:
@@ -252,13 +252,20 @@ def fill_cells(repo: Repository, table_id: str, cells: list[dict[str, Any]]) -> 
             status = "by_hand"
         else:
             if not pages[paper_id]:
-                rejected.append({**where, "why": "Folia has no PDF text for this paper, so no quote can be checked."})
+                rejected.append(
+                    {
+                        **where,
+                        "reason": "no_text",
+                        "why": "Folia has no PDF text for this paper, so no quote can be checked.",
+                    }
+                )
                 continue
             match = pages[paper_id].find_quote(quote) if quote else None
             if match is None:
                 rejected.append(
                     {
                         **where,
+                        "reason": "quote_not_found",
                         "why": "The quote is not printed in the paper. Copy it word for word from "
                         "`search_papers` or `get_paper_section`, or send value 'not_reported'.",
                     }
@@ -377,7 +384,7 @@ async def fill_with_model(
             cells = [c for c in (parsed or {}).get("cells") or [] if isinstance(c, dict)]
             return await asyncio.to_thread(
                 fill_cells, repo, table_id, [{**c, "paper_id": pid} for c in cells]
-            ) if cells else {"saved": 0, "rejected": [{"paper_id": pid, "why": "The model gave no usable answer."}]}
+            ) if cells else {"saved": 0, "rejected": [{"paper_id": pid, "reason": "no_answer", "why": "The model gave no usable answer."}]}
 
     results = await asyncio.gather(*(one(pid) for pid in todo), return_exceptions=True)
     done = [r for r in results if isinstance(r, dict)]

@@ -118,12 +118,16 @@ async def repeat_search(
         )
     before = _search_row(row, full=True)
     params = before["params"]
+    # An AI search is logged with the queries the model wrote. Those are what gets repeated: asking the
+    # model again would give other words, and the difference would look like new literature.
     res = await search_papers(
         repo,
         llm_router,
         query=before["query"],
+        queries=params.get("queries") or None,
         mode="keyword",
         project_id=project_id,
+        sources=params.get("sources") or None,
         year_from=params.get("year_from"),
         year_to=params.get("year_to"),
         open_access_only=bool(params.get("open_access_only", False)),

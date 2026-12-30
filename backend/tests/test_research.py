@@ -291,3 +291,29 @@ def test_agreement_between_sources_ranks_higher() -> None:
     ])
     scores = {m["title"][-1]: m["rank_score"] for m in merged}
     assert scores["B"] > scores["A"]
+
+
+async def test_an_ai_search_is_repeated_with_the_same_words(repo: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.research import review_log
+
+    sent: dict[str, Any] = {}
+
+    async def search(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        sent.update(kwargs)
+        return {"source_status": {"arxiv": {"status": "timeout", "count": 0}}, "candidates": []}
+
+    monkeypatch.setattr(review_log, "search_papers", search)
+    project = repo.list_projects()[0].id
+    first = review_log.record_search(
+        repo,
+        project,
+        query="does occupancy control save energy?",
+        params={"mode": "ai", "queries": ["occupancy heating control", "smart thermostat field trial"],
+                "sources": ["arxiv"], "year_from": 2020},
+        source_status={"arxiv": {"status": "ok", "count": 1}},
+        candidates=[{"title": "A field trial of occupancy control", "doi": "10.1234/a"}],
+    )
+    again = await review_log.repeat_search(repo, None, project, first["id"])  # type: ignore[arg-type]
+    assert sent["queries"] == ["occupancy heating control", "smart thermostat field trial"]
+    assert sent["sources"] == ["arxiv"] and sent["year_from"] == 2020 and sent["mode"] == "keyword"
+    assert again["repeats"] == first["id"] and "arxiv" in again["warning"]
