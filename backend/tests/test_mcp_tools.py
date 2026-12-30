@@ -158,6 +158,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr("backend.research.references._Lookup.crossref", crossref)
     monkeypatch.setattr("backend.research.references._Lookup.registered_elsewhere", nowhere)
     monkeypatch.setattr("backend.research.references.search_openalex", nothing)
+    monkeypatch.setattr("backend.research.references.search_arxiv", nothing)
     return state
 
 

@@ -20,6 +20,10 @@ from backend.discover.service import _academic_cfg
 from backend.research.identity import fold, shares_author, surname, title_similarity
 
 MAX_PER_CALL = 40
+#: Agents give up on a call after a minute or so. What is left goes in the next one.
+_TIME_LIMIT = 45.0
+#: Crossref allows one search a second.
+_SEARCH_PAUSE = 1.05
 _CACHE_TTL = 7 * 86400
 _SAME_TITLE = 0.9
 _LIKE_TITLE = 0.75
@@ -120,6 +124,18 @@ def parse_reference(text: str, label: str = "") -> dict[str, Any]:
     }
 
 
+def title_guess(raw: str) -> str:
+    """The title inside a formatted reference, to search with; the first part that is not names."""
+    if quoted := re.search(r"[\"\u201c\u00ab]([^\"\u201d\u00bb]{12,})[\"\u201d\u00bb]", raw):
+        return quoted.group(1).strip(" ,.")
+    for part in re.split(r"(?:\.\)?|[:;)\]])\s+", raw):
+        words = re.findall(r"[^\W\d_][\w'-]*", part)
+        initials = [w for w in words if len(w.strip("-")) < 2 or w.isupper() or w.lower() in ("and", "et", "al")]
+        if len(words) >= 3 and len(initials) < len(words) * 0.3 and part.count(",") < len(words) / 3:
+            return part.strip(" ,.")
+    return raw[:200]
+
+
 # ---------- Looking it up ----------
 class _Unreachable(Exception):
     pass
@@ -132,13 +148,22 @@ class _Lookup:
         self.email = cfg["crossref_email"]
         self.openalex_key = cfg["openalex_key"]
         self._by_id = asyncio.Semaphore(3)
-        self._by_text = asyncio.Semaphore(1)
+        self._by_text = asyncio.Semaphore(5)
+        self._next_search = 0.0
+
+    async def _wait_for_turn(self) -> None:
+        now = asyncio.get_running_loop().time()
+        turn = max(now, self._next_search)
+        self._next_search = turn + _SEARCH_PAUSE
+        await asyncio.sleep(turn - now)
 
     async def crossref(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """The JSON message, or None when Crossref does not have it."""
         gate = self._by_text if params else self._by_id
         async with gate:
-            for attempt in range(3):
+            for attempt in range(4):
+                if params:
+                    await self._wait_for_turn()
                 try:
                     async with httpx.AsyncClient(timeout=15.0) as client:
                         resp = await client.get(
@@ -152,7 +177,7 @@ class _Lookup:
                     return None
                 if resp.status_code == 200:
                     return resp.json().get("message") or {}
-                if resp.status_code != 429 or attempt == 2:
+                if resp.status_code != 429 or attempt == 3:
                     break
                 await asyncio.sleep(1.5 * (attempt + 1))
             raise _Unreachable(f"Crossref answered HTTP {resp.status_code}")
@@ -260,7 +285,7 @@ async def _by_identifier(look: _Lookup, ref: dict[str, Any]) -> dict[str, Any] |
 
 async def _by_text(look: _Lookup, ref: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """Records whose title resembles the reference, best first, and the sources that failed."""
-    query = " ".join([ref["title"], *ref["authors"][:2], str(ref["year"] or "")]).strip() or ref["raw"]
+    query = ref["raw"] or " ".join([ref["title"], *ref["authors"][:2], str(ref["year"] or "")])
     records: list[dict[str, Any]] = []
     failed: list[str] = []
     try:
@@ -268,16 +293,21 @@ async def _by_text(look: _Lookup, ref: dict[str, Any]) -> tuple[list[dict[str, A
         records += [crossref_record(i) for i in (msg or {}).get("items") or []]
     except _Unreachable as exc:
         failed.append(str(exc))
-    if not any(_closeness(ref, r) >= _SAME_TITLE for r in records):
-        title = ref["title"] or ref["raw"][:300]
+    # Crossref lacks many conferences, NeurIPS and ICLR among them.
+    title = fold(ref["title"] or title_guess(ref["raw"]))
+    for name, search in (
+        ("OpenAlex", lambda: search_openalex(title, api_key=look.openalex_key, limit=5, timeout=15.0)),
+        ("arXiv", lambda: search_arxiv(f'ti:"{title}"', limit=5, timeout=15.0)),
+    ):
+        if any(_closeness(ref, r) >= _SAME_TITLE and not _differences(ref, r) for r in records):
+            break
         try:
-            hits = await search_openalex(title, api_key=look.openalex_key, limit=5, timeout=15.0)
             records += [
-                {**{k: h[k] for k in ("title", "authors", "year", "venue", "doi", "arxiv_id")}, "source": "OpenAlex", "notices": []}
-                for h in hits
+                {**{k: h[k] for k in ("title", "authors", "year", "venue", "doi", "arxiv_id")}, "source": name, "notices": []}
+                for h in await search()
             ]
         except SourceError as exc:
-            failed.append(exc.message)
+            failed.append(f"{name}: {exc.message}")
     records.sort(key=lambda r: (_closeness(ref, r), -len(_differences(ref, r))), reverse=True)
     return records, failed
 
@@ -356,7 +386,7 @@ async def _resolve(look: _Lookup, ref: dict[str, Any]) -> dict[str, Any]:
         return _state("uncertain", ref, best, detail="Similar title, but not clearly the same work.")
     if problems:
         return _state("uncertain", ref, detail="Could not check everywhere: " + "; ".join(problems))
-    detail = "No work with this title in Crossref or OpenAlex."
+    detail = "No work with this title in Crossref, OpenAlex or arXiv."
     if dead_identifier:
         detail = f"{dead_identifier} is not registered, and no work has this title."
     return _state("not_found", ref, detail=detail)
@@ -392,16 +422,24 @@ async def check_references(
     start = max(0, int(offset))
     batch = refs[start : start + MAX_PER_CALL]
     look = _Lookup(repo)
-    results = await asyncio.gather(*(_check_one(look, r) for r in batch))
+    tasks = [asyncio.ensure_future(_check_one(look, r)) for r in batch]
+    await asyncio.wait(tasks, timeout=_TIME_LIMIT)
+    results = [await tasks[0]]
+    for task in tasks[1:]:
+        if not task.done():
+            break
+        results.append(task.result())
+    for task in tasks:
+        task.cancel()  # no effect on the finished ones, which are remembered
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     out: dict[str, Any] = {
         "total": len(refs),
-        "checked": len(batch),
+        "checked": len(results),
         "summary": {**counts, "retracted": sum(1 for r in results if r.get("retraction"))},
-        "results": list(results),
+        "results": results,
     }
-    if start + len(batch) < len(refs):
-        out["next_offset"] = start + len(batch)
+    if start + len(results) < len(refs):
+        out["next_offset"] = start + len(results)
     return out

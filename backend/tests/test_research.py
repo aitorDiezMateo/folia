@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import unicodedata
 from pathlib import Path
@@ -66,6 +67,16 @@ def test_reading_loose_references() -> None:
     assert full["doi"] == "10.1000/abc" and full["raw"]
 
 
+def test_finding_the_title_in_a_reference() -> None:
+    for raw, title in (
+        ("Vaswani, A. et al.: Attention is all you need. In: Advances in Neural Information Processing", "Attention is all you need"),
+        ('K. He, X. Zhang, and J. Sun, "Deep residual learning for image recognition," in CVPR, 2016', "Deep residual learning for image recognition"),
+        ("Tversky, A., & Kahneman, D. (1974). Judgment under uncertainty: Heuristics. Science", "Judgment under uncertainty"),
+        ("Jumper, J. et al. Highly accurate protein structure prediction with AlphaFold. Nature 596", "Highly accurate protein structure prediction with AlphaFold"),
+    ):
+        assert references.title_guess(raw) == title
+
+
 def test_comparing_works() -> None:
     assert title_similarity("Attention Is All You Need", "Attention is all you need.") == 1.0
     assert title_similarity("Deep nets for energy use", "Deep nets for energy use: a survey") >= 0.9
@@ -88,11 +99,14 @@ def _registry(request: httpx.Request) -> httpx.Response:
         notice = {"type": "retraction", "DOI": "10.1000/notice", "updated": {"date-parts": [[2023, 5, 1]]}}
         return httpx.Response(200, json={"message": {**REAL, "DOI": "10.1000/retracted", "updated-by": [notice]}})
     if host == "api.crossref.org" and path == "/works":
+        assert "eat" in request.url.params["query.bibliographic"] or "Office" in request.url.params["query.bibliographic"]
         return httpx.Response(200, json={"message": {"items": [REAL]}})
     if host == "api.crossref.org" and path == "/works/10.1000/busy":
         return httpx.Response(503)
     if host == "api.openalex.org":
         return httpx.Response(200, json={"results": []})
+    if host == "export.arxiv.org":
+        return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom"></feed>')
     return httpx.Response(404, json={})
 
 
@@ -105,7 +119,8 @@ async def test_checking_references(repo: Repository, monkeypatch: pytest.MonkeyP
         @a{swapped, title={A Theory of Everything Else}, author={Quill, Rose}, year={2019}, doi={10.1000/real}}
         @a{nodoi, title={Occupancy forecasts for heating}, author={Quill, R.}, year={2011}}
         @a{invented, title={Quantum Gravity in Office Kitchens}, author={Nobody, A.}, year={2020}, doi={10.1000/none}}""",
-        references=["10.1000/retracted", "10.1000/none", "10.1000/busy"],
+        references=["10.1000/retracted", "10.1000/none", "10.1000/busy",
+                    "Quill R. Occupancy forecasts for heating. J Heat. 2019;4:1-9."],
     )
     status = {r["reference"]: r for r in out["results"]}
     assert status["good"]["status"] == "verified"
@@ -116,11 +131,24 @@ async def test_checking_references(repo: Repository, monkeypatch: pytest.MonkeyP
     assert status["10.1000/none"]["status"] == "not_found"
     # A service that does not answer proves nothing about the reference.
     assert status["10.1000/busy"]["status"] == "uncertain" and "503" in status["10.1000/busy"]["detail"]
+    assert out["results"][-1]["status"] == "verified"
     assert out["summary"]["retracted"] == 1
 
     before = len(seen)
     await references.check_references(repo, references=["10.1000/retracted"])
     assert len(seen) == before  # remembered
+
+
+@pytest.mark.asyncio
+async def test_a_long_list_is_split_when_time_runs_out(repo: Repository, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow(_look: Any, ref: dict[str, Any]) -> dict[str, Any]:
+        await asyncio.sleep(0.01 if ref["doi"] == "10.1000/first" else 30)
+        return {"reference": ref["label"], "status": "verified"}
+
+    monkeypatch.setattr(references, "_check_one", slow)
+    monkeypatch.setattr(references, "_TIME_LIMIT", 0.1)
+    out = await references.check_references(repo, references=["10.1000/first", "10.1000/second"])
+    assert out["checked"] == 1 and out["next_offset"] == 1 and out["total"] == 2
 
 
 # ---------- Alerts ----------
