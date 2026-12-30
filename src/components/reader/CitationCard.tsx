@@ -39,13 +39,8 @@ export const CitationCard: React.FC<{ paperId: string; lookup: CitationLookup; o
 
   const title = card?.found !== false && card?.title ? card.title : '';
   const entry = raw || card?.raw_reference || '';
-  const meta = card
-    ? [
-        card.authors?.slice(0, 3).join(', ') + (card.authors?.length > 3 ? ' et al.' : ''),
-        card.year,
-        card.venue,
-      ].filter(Boolean)
-    : [];
+  const authors = (card?.authors || []).slice(0, 3).join(', ') + ((card?.authors?.length || 0) > 3 ? ' et al.' : '');
+  const published = [card?.year, card?.venue].filter(Boolean).join(' · ');
   const identifier = card && !card.in_workspace ? findIdentifier(`${card.url || ''} ${entry}`) : null;
 
   return (
@@ -68,7 +63,12 @@ export const CitationCard: React.FC<{ paperId: string; lookup: CitationLookup; o
       {(failed || (card && !title)) && <p className="mt-2 text-xs text-ink-3">{t('reader.citationFailed')}</p>}
       {card && (
         <>
-          {title && meta.length > 0 && <p className="mt-1 text-xs text-ink-2">{meta.join(' · ')}</p>}
+          {title && (authors || published) && (
+            <p className="mt-1 text-xs leading-relaxed text-ink-2">
+              {authors}
+              {published && <span className="block text-ink-3">{published}</span>}
+            </p>
+          )}
           {title && card.tldr && <p className="mt-2 line-clamp-5 text-[13px] leading-relaxed text-ink-2">{card.tldr}</p>}
           <div className="mt-3 flex items-center gap-4 text-[13px] empty:hidden">
             {card.in_workspace && card.local_paper_id && (

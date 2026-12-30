@@ -57,20 +57,19 @@ export const Explorer: React.FC<ExplorerProps> = ({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div role="tablist" className="flex shrink-0 gap-0.5 px-2 pt-2">
+      <div role="group" aria-label={t('reader.explorer')} className="flex shrink-0 gap-0.5 px-2 pt-2">
         {tabs.map((tb) => (
           <button
             key={tb.id}
             type="button"
-            role="tab"
-            aria-selected={tab === tb.id}
+            aria-pressed={tab === tb.id}
             aria-label={tb.label}
-            title={tb.label}
+            data-tip={tb.label}
             onClick={() => {
               setTab(tb.id);
               if (tb.id === 'skimming') onNeedSkimming();
             }}
-            className={`flex h-7 flex-1 items-center justify-center rounded-md ${
+            className={`flex h-7 flex-1 items-center justify-center rounded-md transition-colors ${
               tab === tb.id ? 'bg-active text-ink' : 'text-ink-3 hover:bg-hover hover:text-ink'
             }`}
           >
@@ -78,7 +77,7 @@ export const Explorer: React.FC<ExplorerProps> = ({
           </button>
         ))}
       </div>
-      <h2 className="shrink-0 px-4.5 pb-1 pt-3 text-xs text-ink-3">{tabs.find((tb) => tb.id === tab)?.label}</h2>
+      <h2 className="shrink-0 px-4.5 pb-1 pt-3 text-xs font-medium text-ink-3">{tabs.find((tb) => tb.id === tab)?.label}</h2>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {tab === 'outline' &&
@@ -87,8 +86,8 @@ export const Explorer: React.FC<ExplorerProps> = ({
               <button
                 key={sec.id}
                 type="button"
-                aria-current={activeSectionKey === sec.section_key}
-                title={sec.title}
+                aria-current={activeSectionKey === sec.section_key || undefined}
+                data-tip={sec.title.length > 26 ? sec.title : undefined}
                 onClick={() => onSelectSection(sec)}
                 style={{ paddingLeft: 10 + Math.max(0, sec.level - 1) * 12 }}
                 className={`flex w-full items-baseline gap-2 rounded-md py-1 pr-2.5 text-left text-[13px] leading-snug ${
@@ -112,16 +111,20 @@ export const Explorer: React.FC<ExplorerProps> = ({
                   onClick={() => jumpToPdfPage(hl.page_number)}
                   className="flex w-full gap-2.5 px-2.5 py-2 text-left text-[13px] leading-snug"
                 >
-                  <span className="w-0.5 shrink-0 rounded-full" style={{ backgroundColor: hl.color }} />
+                  <span
+                    aria-hidden
+                    className="mt-1 size-2.5 shrink-0 rounded-[3px]"
+                    style={{ backgroundColor: hl.color }}
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-3 text-ink-2">{hl.text}</span>
                     {hl.note && <span className="mt-1 block text-ink">{hl.note}</span>}
                   </span>
-                  <span className="group-hover:opacity-0">
+                  <span className="transition-opacity group-has-[.reveal:focus-within]:opacity-0 group-hover:opacity-0">
                     <PageNo page={hl.page_number} />
                   </span>
                 </button>
-                <span className="absolute right-1 top-1.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+                <span className="reveal absolute right-1 top-1.5">
                   <ConfirmDelete
                     label={t('reader.deleteHighlight')}
                     confirmLabel={t('library.confirmDelete')}

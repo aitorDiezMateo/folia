@@ -6,7 +6,7 @@ import { canWrite } from '../../services/paper';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { LanguageCode, ProviderModelsCatalog, SettingsTab, ThemeMode, TokenBudgetMode } from '../../types/folia';
 import { CatalogSource, EmbeddingModelSelect, ModelSelect } from './ModelSelect';
-import { Button, Modal, Segmented } from './ui';
+import { Button, Modal, Segmented, Switch } from './ui';
 import { FIELD } from './field';
 import { McpAgentsSettings } from './McpAgentsSettings';
 import { UsagePanel } from './UsagePanel';
@@ -22,32 +22,27 @@ const LOCAL_PROVIDERS = [
   { key: 'lmstudio', label: 'LM Studio', url: 'http://127.0.0.1:1234/v1' },
 ];
 
-const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({
-  checked,
-  onChange,
-  label,
-}) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    onClick={() => onChange(!checked)}
-    className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${checked ? 'bg-accent-solid' : 'bg-line-strong'}`}
-  >
-    <span
-      className={`absolute left-0.5 top-0.5 size-3.5 rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-3.5' : ''}`}
-    />
-  </button>
+/** Two controls side by side with their names above. The controls carry their own accessible names. */
+const Pair: React.FC<{ labels: [string, string]; children: [React.ReactNode, React.ReactNode] }> = ({ labels, children }) => (
+  <div className="mt-2.5 grid gap-x-2.5 gap-y-3 sm:grid-cols-2">
+    {children.map((control, i) => (
+      <div key={labels[i]} className="min-w-0">
+        <div aria-hidden className="mb-1 text-xs text-ink-2">
+          {labels[i]}
+        </div>
+        {control}
+      </div>
+    ))}
+  </div>
 );
 
 const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
-  <div className="flex items-center justify-between gap-6 border-b border-line py-3.5 last:border-0">
-    <div className="min-w-0">
+  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-b border-line py-3.5 last:border-0">
+    <div className="min-w-0 flex-[1_1_13rem]">
       <div className="text-[13px] font-medium">{label}</div>
       {hint && <div className="mt-0.5 text-xs leading-relaxed text-ink-2">{hint}</div>}
     </div>
-    <div className="flex shrink-0 items-center gap-2">{children}</div>
+    <div className="flex max-w-full items-center gap-2">{children}</div>
   </div>
 );
 
@@ -60,7 +55,7 @@ const BudgetModeRow: React.FC<{ value: TokenBudgetMode; onChange: (mode: TokenBu
   const { t } = useTranslation();
   return (
     <div className="border-b border-line py-3.5">
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
         <div className="text-[13px] font-medium">{t('settings.budgetMode')}</div>
         <Segmented<TokenBudgetMode>
           label={t('settings.budgetMode')}
@@ -338,7 +333,7 @@ const SettingsPanel: React.FC = () => {
 
   return (
     <Modal
-      className="h-[620px] max-w-3xl"
+      className="h-[640px] max-w-3xl"
       title={t('settings.title')}
       closeLabel={t('app.close')}
       onClose={() => setSettingsOpen(false)}
@@ -351,16 +346,19 @@ const SettingsPanel: React.FC = () => {
         </>
       }
     >
-      <div className="flex min-h-0 flex-1 border-t border-line">
-        <nav className="w-48 shrink-0 space-y-0.5 border-r border-line p-2">
+      <div className="flex min-h-0 flex-1 flex-col border-t border-line sm:flex-row">
+        <nav
+          aria-label={t('settings.title')}
+          className="no-scrollbar flex shrink-0 gap-0.5 overflow-x-auto border-b border-line p-2 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r"
+        >
           {tabs.map((tb) => (
             <button
               key={tb.id}
               type="button"
-              aria-current={tab === tb.id}
+              aria-current={tab === tb.id || undefined}
               onClick={() => setTab(tb.id)}
-              className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] ${
-                tab === tb.id ? 'bg-active font-medium text-ink' : 'text-ink-2 hover:bg-hover'
+              className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors ${
+                tab === tb.id ? 'bg-active font-medium text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'
               }`}
             >
               {tb.icon}
@@ -369,7 +367,7 @@ const SettingsPanel: React.FC = () => {
           ))}
         </nav>
 
-        <div className="min-w-0 flex-1 overflow-y-auto px-6 py-3">
+        <div key={tab} className="fade-in min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
           {tab === 'general' && (
             <>
               <Row label={t('settings.theme')}>
@@ -417,7 +415,7 @@ const SettingsPanel: React.FC = () => {
               <div className="py-3.5">
                 <div className="text-[13px] font-medium">{t('settings.embeddings')}</div>
                 <div className="mt-0.5 text-xs text-ink-2">{t('settings.embeddingsHint')}</div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <Pair labels={[t('settings.engine'), t('settings.model')]}>
                   <select
                     aria-label={t('settings.embeddings')}
                     value={embeddings.provider}
@@ -435,7 +433,7 @@ const SettingsPanel: React.FC = () => {
                     models={catalog?.embedding_models[embeddings.provider] || []}
                     onChange={(model) => patch({ embeddings: { ...embeddings, model } })}
                   />
-                </div>
+                </Pair>
               </div>
             </>
           )}
@@ -447,7 +445,7 @@ const SettingsPanel: React.FC = () => {
                 <Button
                   icon={<RefreshCw className="size-3.5" />}
                   busy={refreshing}
-                  className="h-7 text-xs"
+                  size="sm"
                   onClick={() => void refreshModels()}
                 >
                   {t('settings.refreshModels')}
@@ -468,7 +466,7 @@ const SettingsPanel: React.FC = () => {
                         onChange={(v) => updateProvider(p.key, { enabled: v })}
                       />
                     </div>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                    <Pair labels={[t('settings.apiKey'), t('settings.model')]}>
                       <ApiKeyField
                         value={cfg.api_key || ''}
                         saved={settings.providers?.[p.key]?.api_key || ''}
@@ -484,17 +482,17 @@ const SettingsPanel: React.FC = () => {
                         value={cfg.default_model || ''}
                         onChange={(model) => updateProvider(p.key, { default_model: model })}
                       />
-                    </div>
+                    </Pair>
                   </section>
                 );
               })}
 
               <div className="flex items-center justify-between pt-5">
-                <h3 className="text-xs text-ink-3">{t('settings.onThisMachine')}</h3>
+                <h3 className="text-[13px] font-medium">{t('settings.onThisMachine')}</h3>
                 <Button
                   icon={<RefreshCw className="size-3.5" />}
                   busy={detecting}
-                  className="h-7 text-xs"
+                  size="sm"
                   onClick={() => void handleDetect()}
                 >
                   {t('settings.detectLocal')}
@@ -517,7 +515,7 @@ const SettingsPanel: React.FC = () => {
                         onChange={(v) => updateProvider(p.key, { enabled: v })}
                       />
                     </div>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                    <Pair labels={[t('settings.address'), t('settings.model')]}>
                       <input
                         aria-label={`${p.label} URL`}
                         value={cfg.base_url ?? p.url}
@@ -531,7 +529,7 @@ const SettingsPanel: React.FC = () => {
                         value={cfg.default_model || ''}
                         onChange={(model) => updateProvider(p.key, { default_model: model })}
                       />
-                    </div>
+                    </Pair>
                   </section>
                 );
               })}
@@ -546,7 +544,7 @@ const SettingsPanel: React.FC = () => {
                     }
                   >
                     <Switch
-                      label={key}
+                      label={key === 'cli_claude' ? 'Claude Code CLI' : 'Gemini CLI'}
                       checked={Boolean(providers[key]?.enabled)}
                       onChange={(v) => updateProvider(key, { enabled: v })}
                     />
@@ -605,9 +603,9 @@ const SettingsPanel: React.FC = () => {
                 <section key={profile} className="border-b border-line py-3.5 last:border-0">
                   <h3 className="text-[13px] font-medium">{t(`settings.profiles.${profile}.title`)}</h3>
                   <p className="mt-0.5 text-xs text-ink-2">{t(`settings.profiles.${profile}.desc`)}</p>
-                  <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                  <Pair labels={[t('settings.provider'), t('settings.model')]}>
                     <select
-                      aria-label={t('settings.providers')}
+                      aria-label={`${t(`settings.profiles.${profile}.title`)}: ${t('settings.provider')}`}
                       value={routing[profile]?.provider || 'auto'}
                       onChange={(e) => changeRouteProvider(profile, e.target.value)}
                       className={FIELD}
@@ -629,7 +627,7 @@ const SettingsPanel: React.FC = () => {
                       value={routing[profile]?.model || ''}
                       onChange={(model) => updateRoute(profile, { model })}
                     />
-                  </div>
+                  </Pair>
                 </section>
               ))}
             </>
@@ -641,7 +639,7 @@ const SettingsPanel: React.FC = () => {
                 {t('settings.academicHint')}
               </p>
               <Row label={t('settings.openalexKey')} hint={t('settings.openalexKeyHint')}>
-                <div className="w-72">
+                <div className="w-72 max-w-full">
                   <ApiKeyField
                     value={academic.openalex?.api_key || ''}
                     saved={settings.academic_search?.openalex?.api_key || ''}
@@ -651,7 +649,7 @@ const SettingsPanel: React.FC = () => {
                 </div>
               </Row>
               <Row label={t('settings.s2Key')} hint={t('settings.s2KeyHint')}>
-                <div className="w-72">
+                <div className="w-72 max-w-full">
                   <ApiKeyField
                     value={academic.semantic_scholar?.api_key || ''}
                     saved={settings.academic_search?.semantic_scholar?.api_key || ''}
@@ -661,12 +659,12 @@ const SettingsPanel: React.FC = () => {
                 </div>
               </Row>
               <Row label={t('settings.crossrefEmail')} hint={t('settings.crossrefEmailHint')}>
-                <div className="w-72">
+                <div className="w-72 max-w-full">
                   <input
                     type="email"
                     autoComplete="off"
                     value={academic.crossref_email || ''}
-                    placeholder="researcher@university.edu"
+                    placeholder="name@university.edu"
                     aria-label={t('settings.crossrefEmail')}
                     onChange={(e) => updateAcademic({ crossref_email: e.target.value })}
                     className={FIELD}

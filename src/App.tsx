@@ -1,20 +1,27 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Bot, Check, Compass, FileDown, Moon, Search, Settings, Sun, X } from 'lucide-react';
-import { FoliaMark } from './components/common/FoliaMark';
-import { CitationModal } from './components/common/CitationModal';
+import { AlertCircle, Bot, Check, Compass, FileDown, Library, Loader2, Moon, Search, Settings, Sun, X } from 'lucide-react';
 import { CommandPalette } from './components/common/CommandPalette';
-import { SettingsModal } from './components/common/SettingsModal';
-import { SotaMatrixModal } from './components/common/SotaMatrixModal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { Button, IconButton, Spinner } from './components/common/ui';
+import { FoliaMark } from './components/common/FoliaMark';
+import { Tooltips } from './components/common/Tooltips';
+import { Button, ErrorNotice, IconButton, Kbd, SkeletonLines, Spinner, ViewSkeleton } from './components/common/ui';
 import { LibraryView } from './components/library/LibraryView';
 import { useFoliaStore } from './stores/useFoliaStore';
+import { focusVisible, isDesktopApp } from './services/platform';
 import { budgetTone, formatCost, formatTokens } from './services/usage';
 
 // PDF.js and the reader are fetched right after the library paints, before the first paper is opened.
 const loadReader = () => import('./components/reader/ReaderWorkspace');
 const ReaderWorkspace = lazy(() => loadReader().then((m) => ({ default: m.ReaderWorkspace })));
+
+// Dialogs are fetched right after the first paint, so they stay out of the initial load and still open at once.
+const loadSettings = () => import('./components/common/SettingsModal');
+const loadCitations = () => import('./components/common/CitationModal');
+const loadMatrix = () => import('./components/common/SotaMatrixModal');
+const SettingsModal = lazy(() => loadSettings().then((m) => ({ default: m.SettingsModal })));
+const CitationModal = lazy(() => loadCitations().then((m) => ({ default: m.CitationModal })));
+const SotaMatrixModal = lazy(() => loadMatrix().then((m) => ({ default: m.SotaMatrixModal })));
 
 // The cross-paper Studio brings the diagram and chart libraries, so it only loads when opened.
 const MultiPaperStudioModal = lazy(() =>
@@ -44,19 +51,53 @@ const UsagePill: React.FC = () => {
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
+      data-tip={label}
       onClick={() => setSettingsOpen(true, 'usage')}
-      className={`hidden h-7 items-center whitespace-nowrap rounded-md px-1.5 text-xs tabular-nums transition-colors hover:bg-hover sm:flex ${
+      className={`fade-in hidden h-7 items-center gap-2 whitespace-nowrap rounded-md px-2 text-xs tabular-nums transition-colors hover:bg-hover lg:flex ${
         tone === 'normal' ? 'text-ink-3 hover:text-ink' : 'text-warn'
       }`}
     >
-      {tokens} · {cost}
+      <span className="sr-only">{label}</span>
+      <span aria-hidden>{tokens}</span>
+      <span aria-hidden className="h-3 w-px bg-line-strong" />
+      <span aria-hidden>{cost}</span>
     </button>
   );
 };
 
-const TabBar: React.FC = () => {
+/** One of the three places of the app. Its shortcut is Alt and its position. */
+const ViewLink: React.FC<{
+  active: boolean;
+  shortcut: string;
+  icon: React.ReactNode;
+  label: string;
+  badge?: { count: number; label: string };
+  onClick: () => void;
+}> = ({ active, shortcut, icon, label, badge, onClick }) => (
+  <button
+    type="button"
+    aria-current={active ? 'page' : undefined}
+    aria-keyshortcuts={shortcut}
+    data-tip={label}
+    data-tip-keys={shortcut}
+    onClick={onClick}
+    className={`flex h-full shrink-0 items-center gap-1.5 border-r border-line px-3.5 text-[13px] font-medium transition-colors ${
+      active ? 'bg-canvas text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'
+    }`}
+  >
+    <span className={active ? 'text-accent' : ''}>{icon}</span>
+    <span className="hidden sm:inline">{label}</span>
+    <span className="sr-only sm:hidden">{label}</span>
+    {badge && badge.count > 0 && (
+      <span className="ml-0.5 rounded-full bg-accent-solid px-1.5 text-[11px] font-semibold leading-4 text-white tabular-nums">
+        {badge.count}
+        <span className="sr-only"> {badge.label}</span>
+      </span>
+    )}
+  </button>
+);
+
+const TopBar: React.FC = () => {
   const { t } = useTranslation();
   const {
     openTabs,
@@ -76,116 +117,109 @@ const TabBar: React.FC = () => {
     setCommandPaletteOpen,
     setSettingsOpen,
   } = useFoliaStore();
-  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
-    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    tabsRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeTabId, openTabs.length]);
 
-  const tabClass = (active: boolean) =>
-    `relative flex h-full items-center text-[13px] transition-colors ${
-      active
-        ? 'bg-canvas text-ink'
-        : 'text-ink-2 hover:text-ink'
-    }`;
+  const papers = openTabs.map((id) => allPapersById[id]).filter(Boolean);
 
   return (
     // The rule under the bar is an inset shadow, so the active tab paints over it without overflowing the strip.
-    <header className="flex h-[42px] shrink-0 select-none items-stretch overflow-hidden bg-rail shadow-[inset_0_-1px_0_var(--line)]">
-      <div className="flex w-11 shrink-0 items-center justify-center" title="Folia">
+    <header className="flex h-[42px] shrink-0 select-none items-stretch bg-rail shadow-[inset_0_-1px_0_var(--line)]">
+      <div className="flex w-11 shrink-0 items-center justify-center border-r border-line">
         <FoliaMark className="size-[22px]" />
+        <span className="sr-only">Folia</span>
       </div>
 
-      <div ref={tabsRef} role="tablist" className="no-scrollbar flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTabId === null && homeView === 'library'}
+      <nav aria-label={t('app.views')} className="flex shrink-0">
+        <ViewLink
+          active={!activeTabId && homeView === 'library'}
+          shortcut="Alt+1"
+          icon={<Library className="size-3.5" />}
+          label={t('app.library')}
           onClick={() => {
             setHomeView('library');
             setActiveTab(null);
           }}
-          className={`${tabClass(activeTabId === null && homeView === 'library')} shrink-0 border-x border-line px-4 font-medium`}
-        >
-          {t('app.library')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTabId === null && homeView === 'discover'}
+        />
+        <ViewLink
+          active={!activeTabId && homeView === 'discover'}
+          shortcut="Alt+2"
+          icon={<Compass className="size-3.5" />}
+          label={t('app.discover')}
           onClick={() => openDiscover()}
-          className={`${tabClass(activeTabId === null && homeView === 'discover')} shrink-0 gap-1.5 border-r border-line px-3.5 font-medium`}
-        >
-          <Compass className="size-3.5" />
-          {t('app.discover')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTabId === null && homeView === 'agents'}
+        />
+        <ViewLink
+          active={!activeTabId && homeView === 'agents'}
+          shortcut="Alt+3"
+          icon={<Bot className="size-3.5" />}
+          label={t('app.agents')}
+          badge={{ count: pendingAgentReviews, label: t('app.pendingReviews') }}
           onClick={() => openAgents()}
-          className={`${tabClass(activeTabId === null && homeView === 'agents')} shrink-0 gap-1.5 border-r border-line px-3.5 font-medium`}
-        >
-          <Bot className="size-3.5" />
-          {t('app.agents')}
-          {pendingAgentReviews > 0 && (
-            <span className="ml-0.5 rounded-full bg-accent-solid px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums">
-              {pendingAgentReviews}
-            </span>
-          )}
-        </button>
-        {openTabs.map((id) => {
-          const paper = allPapersById[id];
-          if (!paper) return null;
-          const active = activeTabId === id;
-          return (
-            <div
-              key={id}
-              className={`${tabClass(active)} group min-w-28 max-w-60 flex-[0_1_240px] border-r border-line`}
-              onAuxClick={(e) => {
-                if (e.button === 1) closePaperTab(id);
-              }}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                title={paper.title}
-                onClick={() => setActiveTab(id)}
-                className="h-full min-w-0 flex-1 truncate pl-3.5 pr-1 text-left"
+        />
+      </nav>
+
+      <nav aria-label={t('app.openPapers')} className="flex min-w-0 flex-1">
+        <ul ref={tabsRef} className="no-scrollbar flex min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
+          {papers.map((paper) => {
+            const active = activeTabId === paper.id;
+            return (
+              <li
+                key={paper.id}
+                className={`group flex h-full min-w-32 max-w-60 flex-[0_1_240px] items-center border-r border-line text-[13px] transition-colors ${
+                  active ? 'bg-canvas text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'
+                }`}
+                onAuxClick={(e) => {
+                  if (e.button === 1) closePaperTab(paper.id);
+                }}
               >
-                {paper.title}
-              </button>
-              <button
-                type="button"
-                aria-label={t('app.closeTab', { title: paper.title })}
-                onClick={() => closePaperTab(id)}
-                className={`mr-2 rounded p-0.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 ${active ? '' : 'opacity-0'}`}
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+                <button
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  data-tip={paper.title}
+                  onClick={() => setActiveTab(paper.id)}
+                  className="h-full min-w-0 flex-1 truncate pl-3.5 pr-1 text-left focus-visible:-outline-offset-2"
+                >
+                  {paper.title}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('app.closeTab', { title: paper.title })}
+                  onClick={() => closePaperTab(paper.id)}
+                  className={`mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${active ? '' : 'reveal'}`}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
 
       <div className="flex shrink-0 items-center gap-0.5 px-2">
+        <UsagePill />
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          aria-label={t('app.commandPalette')}
-          className="mr-1 flex h-7 items-center gap-2 rounded-md px-2 text-xs text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+          aria-keyshortcuts="Control+K"
+          data-tip={t('app.commandPalette')}
+          data-tip-keys="Ctrl+K"
+          className="mx-1 flex h-7 items-center gap-2 rounded-md border border-line-strong bg-elevated pl-2 pr-1.5 text-xs text-ink-2 transition-colors hover:border-line-control hover:text-ink"
         >
           <Search className="size-3.5" />
-          <kbd className="font-sans">Ctrl K</kbd>
+          <span className="hidden md:inline">{t('app.search')}</span>
+          <span className="sr-only md:hidden">{t('app.search')}</span>
+          <Kbd className="ml-1 hidden border-line bg-transparent md:inline-flex">Ctrl K</Kbd>
         </button>
         <button
           type="button"
           onClick={() => setUiLanguage(uiLanguage === 'en' ? 'es' : 'en')}
-          title={t('settings.uiLanguage')}
-          aria-label={`${t('settings.uiLanguage')}: ${uiLanguage.toUpperCase()}`}
-          className="h-7 rounded-md px-1.5 text-xs font-medium text-ink-3 hover:bg-hover"
+          data-tip={t('settings.uiLanguage')}
+          className="hidden h-7 rounded-md px-1.5 text-xs font-medium text-ink-3 transition-colors hover:bg-hover sm:block"
         >
+          <span className="sr-only">{t('settings.uiLanguage')}: </span>
           <span className={uiLanguage === 'en' ? 'text-ink' : ''}>EN</span>
           <span className="mx-0.5 opacity-50">/</span>
           <span className={uiLanguage === 'es' ? 'text-ink' : ''}>ES</span>
@@ -196,14 +230,30 @@ const TabBar: React.FC = () => {
         >
           {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </IconButton>
-        <UsagePill />
-        <IconButton label={t('app.settings')} onClick={() => setSettingsOpen(true)}>
+        <IconButton label={t('app.settings')} shortcut="Ctrl+," onClick={() => setSettingsOpen(true)}>
           <Settings className="size-4" />
         </IconButton>
       </div>
     </header>
   );
 };
+
+/** The reader's toolbar and panes, while PDF.js loads. */
+const ReaderSkeleton: React.FC<{ title: string }> = ({ title }) => (
+  <main aria-busy className="flex min-h-0 flex-1 flex-col">
+    <h1 className="flex h-[42px] shrink-0 items-center truncate border-b border-line px-4 text-[13px] text-ink-2">{title}</h1>
+    <div className="flex min-h-0 flex-1" aria-hidden>
+      <div className="flex flex-1 justify-center overflow-hidden bg-[var(--pdf-desk)] p-6">
+        <div className="h-[130%] w-full max-w-2xl bg-elevated p-12">
+          <SkeletonLines lines={14} />
+        </div>
+      </div>
+      <div className="hidden flex-1 overflow-hidden p-10 lg:block">
+        <SkeletonLines lines={12} />
+      </div>
+    </div>
+  </main>
+);
 
 /** PDFs can be dropped anywhere in the window, in the library or while reading. */
 const WindowDropzone: React.FC = () => {
@@ -250,8 +300,8 @@ const WindowDropzone: React.FC = () => {
 
   if (!dragging) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-canvas/85">
-      <div className="absolute inset-3 rounded-xl border-2 border-dashed border-accent/60" />
+    <div className="pointer-events-none fixed inset-0 z-drop flex items-center justify-center bg-canvas/85">
+      <div className="absolute inset-3 rounded-xl border-2 border-dashed border-accent" />
       <div className="fade-up flex flex-col items-center gap-3 text-center">
         <FileDown className="size-8 text-accent" strokeWidth={1.6} />
         <p className="text-lg font-medium">
@@ -265,20 +315,20 @@ const WindowDropzone: React.FC = () => {
 /** Import queue and toasts share one corner, clear of the Copilot composer. */
 const Notifications: React.FC = () => {
   const { t } = useTranslation();
-  const { uploadingFiles, dismissUpload, toasts, activeTabId, showCopilot, copilotWidth, viewMode } = useFoliaStore();
-  if (!uploadingFiles.length && !toasts.length) return null;
+  const { uploadingFiles, dismissUpload, toasts, dismissToast, activeTabId, showCopilot, copilotWidth, viewMode } = useFoliaStore();
   const right = activeTabId && showCopilot ? copilotWidth + 16 : 16;
   // The Studio keeps its refine bar along the bottom edge.
   const bottom = activeTabId && viewMode === 'studio' ? 60 : 16;
 
   return (
+    // Always mounted: a live region has to exist before the text it announces.
     <div
       aria-live="polite"
       style={{ right, bottom }}
-      className="pointer-events-none fixed z-[55] flex w-80 max-w-[calc(100vw-32px)] flex-col items-end gap-2"
+      className="pointer-events-none fixed z-toast flex w-80 max-w-[calc(100vw-32px)] flex-col items-end gap-2"
     >
       {uploadingFiles.length > 0 && (
-        <div className="fade-up pointer-events-auto w-full divide-y divide-line rounded-lg border border-line bg-elevated shadow-float">
+        <div className="fade-up pointer-events-auto w-full divide-y divide-line rounded-lg bg-elevated shadow-float">
           {uploadingFiles.map((u) => (
             <div key={u.id} className="flex items-start gap-2.5 px-3 py-2.5 text-[13px]">
               <span className="mt-0.5 shrink-0">
@@ -306,13 +356,62 @@ const Notifications: React.FC = () => {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className="fade-up pointer-events-auto flex items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-2 text-[13px] shadow-float"
+          className="fade-up pointer-events-auto flex items-start gap-2 rounded-lg bg-elevated px-3 py-2 text-[13px] leading-5 shadow-float"
         >
-          {toast.tone === 'error' && <AlertCircle className="size-3.5 shrink-0 text-bad" />}
-          {toast.tone === 'success' && <Check className="size-3.5 shrink-0 text-ok" />}
-          {toast.message}
+          {toast.tone === 'error' && <AlertCircle className="mt-[3px] size-3.5 shrink-0 text-bad" />}
+          {toast.tone === 'success' && <Check className="mt-[3px] size-3.5 shrink-0 text-ok" />}
+          <span className="min-w-0 break-words">{toast.message}</span>
+          {toast.tone === 'error' && (
+            <IconButton label={t('app.close')} className="-my-0.5 -mr-1.5 size-6" onClick={() => dismissToast(toast.id)}>
+              <X className="size-3.5" />
+            </IconButton>
+          )}
         </div>
       ))}
+    </div>
+  );
+};
+
+/** Each dialog mounts on opening and has its own boundary, so one that fails leaves the window working. */
+const Dialogs: React.FC = () => {
+  const settings = useFoliaStore((s) => s.settingsOpen);
+  const citations = useFoliaStore((s) => s.citationPaper !== null);
+  const matrix = useFoliaStore((s) => s.sotaModalOpen);
+  const studio = useFoliaStore((s) => s.multiPaperStudioOpen);
+  const dialog = (open: boolean, Dialog: React.ComponentType) =>
+    open && (
+      <ErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <Dialog />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  return (
+    <>
+      {dialog(settings, SettingsModal)}
+      {dialog(citations, CitationModal)}
+      {dialog(matrix, SotaMatrixModal)}
+      {dialog(studio, MultiPaperStudioModal)}
+    </>
+  );
+};
+
+/** Only shown when the first load is slow, so a warm start never flashes it. */
+const StartingNotice: React.FC = () => {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 1200);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status">
+      {visible && (
+        <p className="flex shrink-0 items-center gap-3 border-b border-line bg-rail px-4 py-2 text-[13px] text-ink-2">
+          <Loader2 className="size-4 shrink-0 animate-spin" />
+          {t('app.starting')}
+        </p>
+      )}
     </div>
   );
 };
@@ -321,7 +420,6 @@ export const App: React.FC = () => {
   const { t } = useTranslation();
   const backendOnline = useFoliaStore((s) => s.backendOnline);
   const loading = useFoliaStore((s) => s.loading);
-  const multiPaperStudioOpen = useFoliaStore((s) => s.multiPaperStudioOpen);
   const homeView = useFoliaStore((s) => s.homeView);
   const discoverVisited = useFoliaStore((s) => s.discoverVisited);
   const agentsVisited = useFoliaStore((s) => s.agentsVisited);
@@ -333,17 +431,40 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void bootstrap();
-    void loadReader().catch(() => {}); // a failed preload is retried when a paper opens
+    // A failed preload is retried when the view or the dialog opens.
+    for (const load of [loadReader, loadSettings, loadCitations, loadMatrix]) void load().catch(() => {});
   }, [bootstrap]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       const s = useFoliaStore.getState();
+      const dialogOpen = Boolean(document.querySelector('[aria-modal="true"]'));
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !dialogOpen) {
+        const go = { Digit1: 'library', Digit2: 'discover', Digit3: 'agents' }[e.code];
+        if (!go) return;
+        e.preventDefault();
+        if (go === 'discover') s.openDiscover();
+        else if (go === 'agents') s.openAgents();
+        else {
+          s.setHomeView('library');
+          s.setActiveTab(null);
+        }
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !dialogOpen) {
+        const el = document.activeElement;
+        const typing = el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'));
+        if (!typing && focusVisible('[data-view-search]')) e.preventDefault();
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
         e.preventDefault();
         s.setCommandPaletteOpen(!s.commandPaletteOpen);
+      } else if (key === ',') {
+        e.preventDefault();
+        s.setSettingsOpen(true);
       } else if (key === 'l' && s.activeTabId) {
         e.preventDefault();
         s.setShowCopilot(!s.showCopilot);
@@ -356,46 +477,55 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const viewFailed = (message: string) => (
+    <main className="min-h-0 flex-1 p-8">
+      <ErrorNotice
+        className="mx-auto max-w-2xl"
+        title={message}
+        action={
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+            {t('app.reload')}
+          </Button>
+        }
+      />
+    </main>
+  );
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-ink">
-      <TabBar />
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink">
+      <button
+        type="button"
+        onClick={() => {
+          document.querySelectorAll('main').forEach((el) => el.setAttribute('tabindex', '-1'));
+          focusVisible('main');
+        }}
+        className="sr-only z-tooltip rounded-md bg-accent-solid px-3 py-2 text-[13px] font-medium text-white focus:not-sr-only focus:absolute focus:left-2 focus:top-1"
+      >
+        {t('app.skipToContent')}
+      </button>
+      <TopBar />
+      {isDesktopApp && loading && backendOnline && <StartingNotice />}
       {!backendOnline && (
-        <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-1.5 text-[13px]">
+        <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-line bg-warn/10 px-4 py-2 text-[13px]">
           <AlertCircle className="size-4 shrink-0 text-warn" />
-          <span className="min-w-0 flex-1">{t('app.backendOffline')}</span>
-          <Button className="h-7" busy={loading} onClick={() => void bootstrap()}>
+          <span className="min-w-0 flex-1">{t(isDesktopApp ? 'app.backendOfflineDesktop' : 'app.backendOffline')}</span>
+          <Button variant="outline" size="sm" busy={loading} onClick={() => void bootstrap()}>
             {t('app.retry')}
           </Button>
         </div>
       )}
       {activePaper && (
-        <Suspense
-          fallback={
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <Spinner className="size-5" />
-            </div>
-          }
-        >
-          <ReaderWorkspace key={activePaper.id} paper={activePaper} />
-        </Suspense>
+        <ErrorBoundary resetKey={activePaper.id} fallback={viewFailed(t('app.viewFailed'))}>
+          <Suspense fallback={<ReaderSkeleton title={activePaper.title} />}>
+            <ReaderWorkspace key={activePaper.id} paper={activePaper} />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {showLibrary && <LibraryView />}
       {discoverVisited && (
         <div className={showDiscover ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <ErrorBoundary
-            fallback={
-              <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-ink-2">
-                {t('discover.loadFailed')}
-              </div>
-            }
-          >
-            <Suspense
-              fallback={
-                <div className="flex min-h-0 flex-1 items-center justify-center">
-                  <Spinner className="size-5" />
-                </div>
-              }
-            >
+          <ErrorBoundary fallback={viewFailed(t('discover.loadFailed'))}>
+            <Suspense fallback={<ViewSkeleton title={t('app.discover')} />}>
               <DiscoverView />
             </Suspense>
           </ErrorBoundary>
@@ -403,20 +533,8 @@ export const App: React.FC = () => {
       )}
       {agentsVisited && (
         <div className={showAgents ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-          <ErrorBoundary
-            fallback={
-              <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-ink-2">
-                {t('agents.loadFailed')}
-              </div>
-            }
-          >
-            <Suspense
-              fallback={
-                <div className="flex min-h-0 flex-1 items-center justify-center">
-                  <Spinner className="size-5" />
-                </div>
-              }
-            >
+          <ErrorBoundary fallback={viewFailed(t('agents.loadFailed'))}>
+            <Suspense fallback={<ViewSkeleton title={t('app.agents')} />}>
               <AgentHubView />
             </Suspense>
           </ErrorBoundary>
@@ -425,16 +543,8 @@ export const App: React.FC = () => {
       <WindowDropzone />
       <Notifications />
       <CommandPalette />
-      <SettingsModal />
-      <CitationModal />
-      <SotaMatrixModal />
-      {multiPaperStudioOpen && (
-        <ErrorBoundary fallback={null}>
-          <Suspense fallback={null}>
-            <MultiPaperStudioModal />
-          </Suspense>
-        </ErrorBoundary>
-      )}
+      <Dialogs />
+      <Tooltips />
     </div>
   );
 };

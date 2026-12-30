@@ -28,6 +28,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Agent-First Infrastructure:**
   - MCP 2.0 (`stdio` + Streamable HTTP `/mcp`), bimodal CLI (`folia --json`), typed Python SDK, scoped bearer tokens with daily budget caps, audit trail, Agent Hub, headless runs with approval checkpoints, literature watchers, Paper → Code `algorithm_spec`, and A2A Agent Card (`/.well-known/agent.json`).
 
+### Interface
+- Reviewed every view in light and dark, English and Spanish, with one set of tokens and shared components. [`DESIGN.md`](DESIGN.md) documents it.
+- Bundled Geist, Geist Mono and Newsreader. The desktop app's content policy blocked the remote fonts, so it was falling back to system ones.
+- Loading states take the shape of the content, empty states explain how to start, and failures offer a retry in place.
+- Keyboard and screen reader support: skip link, landmarks, labelled fields, focus handling in dialogs and menus, and focusable scroll areas.
+- The desktop app waits for its bundled service on launch instead of reporting it as down.
+- Dialogs load separately, which halves the initial script (967 kB to 472 kB).
+- `npm run typecheck` now checks the frontend. It used to run without checking any file.
+
 ### Security & Reliability
 - Enabled strict Tauri WebView CSP allowing only local assets and loopback `127.0.0.1:8765`.
 - Added SSRF protection and validated manual redirect hops (blocking loopback, private, link-local, and metadata IPs) to `download_pdf`.

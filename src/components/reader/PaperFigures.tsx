@@ -56,7 +56,7 @@ const Lightbox: React.FC<{ figure: PaperFigure; src: string; onClose: () => void
       aria-modal="true"
       aria-label={label}
       onClick={onClose}
-      className="fade-up fixed inset-0 z-50 flex cursor-zoom-out flex-col items-center justify-center gap-4 bg-black/75 p-6 font-sans backdrop-blur-[3px]"
+      className="fade-in fixed inset-0 z-modal flex cursor-zoom-out flex-col items-center justify-center gap-4 bg-[#080a0f]/85 p-6 font-sans"
     >
       <IconButton
         label={t('visual.closeZoom')}
@@ -69,8 +69,8 @@ const Lightbox: React.FC<{ figure: PaperFigure; src: string; onClose: () => void
         <img
           src={src}
           alt={captionText(figure.caption) || label}
-          className="block h-auto max-h-[78vh] max-w-full object-contain"
-          style={ratio ? { width: `min(90vw, ${(78 * ratio).toFixed(2)}vh)` } : undefined}
+          className="block h-auto max-h-[78dvh] max-w-full object-contain"
+          style={ratio ? { width: `min(90vw, ${(78 * ratio).toFixed(2)}dvh)` } : undefined}
         />
       </div>
       <p
@@ -99,9 +99,9 @@ export const PaperFigureView: React.FC<FigureProps> = ({ figure, version, onJump
         <button
           type="button"
           aria-label={t('visual.zoomFigure', { label })}
-          title={t('visual.zoomFigure', { label })}
+          data-tip={t('visual.zoomFigure', { label })}
           onClick={() => setZoomed(true)}
-          className="block w-full !cursor-zoom-in rounded-lg border border-line bg-white p-3"
+          className="block w-full !cursor-zoom-in rounded-lg border border-line bg-white p-3 transition-[border-color,box-shadow] hover:border-line-control hover:shadow-raised"
         >
           <img
             src={src}

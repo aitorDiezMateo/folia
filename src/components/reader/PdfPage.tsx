@@ -231,7 +231,7 @@ export const PdfPage: React.FC<PdfPageProps> = React.memo(
           <div className="mb-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-2">
             {[...new Map(chips.map((c) => [c.label, c])).values()].map((c) => (
               <span key={c.label} className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ backgroundColor: c.color }} />
+                <span aria-hidden className="h-2.5 w-3.5 rounded-[2px] opacity-55" style={{ backgroundColor: c.color }} />
                 {c.label}
               </span>
             ))}
@@ -277,7 +277,7 @@ export const PdfPage: React.FC<PdfPageProps> = React.memo(
               tg.rects.map((r, k) => (
                 <div
                   key={`t${i}-${k}`}
-                  className={`absolute border-b ${tg.kind === 'ref' ? 'border-blue-600/45' : 'border-dotted border-slate-500/70'}`}
+                  className={`absolute border-b ${tg.kind === 'ref' ? 'border-accent-solid/45' : 'border-dotted border-[#5f6572]/70'}`}
                   style={boxStyle(r)}
                 />
               ))
@@ -305,7 +305,7 @@ export const PdfPage: React.FC<PdfPageProps> = React.memo(
             >
               {drag && (
                 <div
-                  className="absolute border border-blue-600 bg-blue-600/10"
+                  className="absolute border border-accent-solid bg-accent-solid/10"
                   style={boxStyle({
                     x: Math.min(drag.x0, drag.x1),
                     y: Math.min(drag.y0, drag.y1),

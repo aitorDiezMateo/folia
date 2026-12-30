@@ -5,7 +5,7 @@
     "agents": "Agents",
     "settings": "Settings",
     "commandPalette": "Search and commands",
-    "backendOffline": "Folia can't reach its local service. Start it with: npm run backend",
+    "backendOffline": "Folia can't reach its local service. Start it with npm run backend and try again.",
     "retry": "Try again",
     "close": "Close",
     "copy": "Copy",
@@ -15,7 +15,17 @@
     "requestFailed": "That didn't go through. Try again.",
     "closeTab": "Close {{title}}",
     "dropInto": "Drop PDFs to add them to {{project}}",
-    "usageBadge": "Last 30 days: {{tokens}} tokens, {{cost}}. Open usage"
+    "usageBadge": "Last 30 days: {{tokens}} tokens, {{cost}}. Open usage",
+    "search": "Search",
+    "views": "Views",
+    "openPapers": "Open papers",
+    "skipToContent": "Skip to content",
+    "reload": "Reload",
+    "viewFailed": "This view couldn't be opened.",
+    "pendingReviews": "to review",
+    "starting": "Starting Folia. This takes a few seconds.",
+    "backendOfflineDesktop": "Folia's local service isn't responding. It can take a few seconds to start. If this stays, close Folia and open it again.",
+    "connectionLost": "Folia's local service is not responding. Try again in a moment."
   },
   "palette": {
     "placeholder": "Go to a paper or run a command",
@@ -25,14 +35,17 @@
     "workspace": "Workspace",
     "splitHint": "PDF beside the Living Paper",
     "toLight": "Switch to light theme",
-    "toDark": "Switch to dark theme"
+    "toDark": "Switch to dark theme",
+    "move": "Move",
+    "run": "Open"
   },
   "sota": {
     "title": "Comparison matrix",
     "loading": "Comparing the papers in this project…",
     "table": "Table",
     "copyAs": "Copy {{format}}",
-    "takeaway": "Key takeaway"
+    "takeaway": "Key takeaway",
+    "failed": "The comparison couldn't be created."
   },
   "library": {
     "projects": "Projects",
@@ -64,14 +77,12 @@
     "attachPdf": "Attach PDF",
     "metadataOnly": "No PDF yet",
     "unknownAuthors": "Unknown authors",
-    "changeStatus": "Status: {{status}}. Click to change",
+    "changeStatus": "Status: {{status}}. Change it",
     "shortSummary": "Summary",
     "editSummary": "Edit summary",
     "quickNotes": "Note",
     "quickNotesPlaceholder": "Why does this paper matter to you?",
     "editNote": "Edit note",
-    "note": "note",
-    "openReader": "Read",
     "cite": "Cite",
     "topics": "Topics",
     "delete": "Delete",
@@ -102,7 +113,30 @@
     "importFailed": "Couldn't add this paper",
     "noProject": "Create a project first, then add papers to it",
     "onlyPdf": "Only PDF files can be added",
-    "paperRemoved": "Paper deleted"
+    "paperRemoved": "Paper deleted",
+    "rail": "Projects and filters",
+    "projectsAndTopics": "Projects and topics",
+    "topicColor": "Topic colour",
+    "colors": {
+      "blue": "Blue",
+      "green": "Green",
+      "amber": "Amber",
+      "violet": "Violet",
+      "red": "Red",
+      "cyan": "Cyan"
+    },
+    "projectTools": "This project",
+    "addNote": "Add a note",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "showing": "{{shown}} of {{total}} papers",
+    "sortBy": "Sort by",
+    "sort": {
+      "added": "Date added",
+      "year": "Year",
+      "title": "Title"
+    },
+    "findInDiscover": "Find papers"
   },
   "discover": {
     "title": "Discover",
@@ -114,9 +148,9 @@
     "search": "Search",
     "clear": "Clear",
     "yearAny": "Any",
-    "year1y": "1y",
-    "year3y": "3y",
-    "year5y": "5y",
+    "year1y": "1 year",
+    "year3y": "3 years",
+    "year5y": "5 years",
     "yearFrom": "From",
     "pdfOnly": "PDF available only",
     "applyFilters": "Re-run with filters",
@@ -131,7 +165,6 @@
     "sources": "Sources",
     "sourceOpenAlex": "OpenAlex",
     "sourceS2": "Semantic Scholar",
-    "sourceS2Short": "S2",
     "sourceArxiv": "arXiv",
     "searchResults": "Search results",
     "backToSearch": "Back to search",
@@ -171,10 +204,10 @@
     ],
     "pdfDirect": "PDF",
     "pdfDirectHint": "Direct open-access PDF link available for download on import.",
-    "pdfOa": "OA · PDF?",
-    "pdfOaHint": "Marked open access — Folia will try Unpaywall to fetch the PDF on import.",
-    "pdfPaywall": "DOI",
-    "pdfPaywallHint": "No direct PDF detected — imports metadata so you can attach a PDF later.",
+    "pdfOa": "PDF likely",
+    "pdfOaHint": "Marked as open access. Folia will look for the PDF on Unpaywall when you import it.",
+    "pdfPaywall": "No PDF",
+    "pdfPaywallHint": "No direct PDF found. Importing saves the details so you can attach the PDF later.",
     "citations_one": "{{formatted}} citation",
     "citations_other": "{{formatted}} citations",
     "inLibrary": "In library",
@@ -186,7 +219,7 @@
     "hideAbstract": "Hide abstract",
     "unknownAuthors": "Unknown authors",
     "importedWithPdf": "Imported with full PDF",
-    "importedMetadataOnly": "Imported metadata only — attach PDF when ready",
+    "importedMetadataOnly": "Imported without its PDF. Attach it when you have it.",
     "alreadyInLibraryToast": "Already in your library",
     "explorePaper": "Explore citations & related",
     "citationsAndRelated": "Citations & related",
@@ -215,7 +248,11 @@
     "basedOnDescription": "Based on project description",
     "recommendationsLoading": "Finding recommendations for {{project}}…",
     "refreshRecommendations": "Refresh recommendations",
-    "noRecommendations": "No new recommendations found yet. Try searching above or adding papers to this project."
+    "noRecommendations": "No new recommendations found yet. Try searching above or adding papers to this project.",
+    "recommendationsFailed": "Recommendations couldn't be loaded.",
+    "suggestedSearches": "Suggested searches",
+    "searchMode": "Search mode",
+    "trail": "Citation trail"
   },
   "reader": {
     "pdf": "PDF",
@@ -247,7 +284,6 @@
     "stubNotice": "This is only a placeholder page. Attach the PDF to read the paper.",
     "pdfFailed": "Couldn't open this PDF.",
     "selectionTools": "Actions for the selected text",
-    "highlight": "Highlight",
     "colors": {
       "yellow": "Highlight in yellow",
       "blue": "Highlight in blue",
@@ -328,15 +364,18 @@
     "notePlaceholder": "Write a note. Markdown and LaTeX work.",
     "prerequisiteLoading": "Writing the full explanation…",
     "prerequisiteFailed": "Couldn't write the full explanation.",
-    "prerequisiteRetry": "Retry"
+    "prerequisiteRetry": "Retry",
+    "toolbar": "Reader tools",
+    "explorer": "Explorer",
+    "living": "Living Paper"
   },
   "studio": {
-    "architecture": "Architecture Flow",
-    "algorithm": "Algorithm Trace",
-    "prereq": "Prerequisite Graph",
-    "table_chart": "Table → Chart",
-    "micro_sim": "Micro-Simulation",
-    "reviewer2": "Reviewer 2 Audit",
+    "architecture": "Architecture flow",
+    "algorithm": "Algorithm trace",
+    "prereq": "Prerequisites",
+    "table_chart": "Table to chart",
+    "micro_sim": "Micro-simulation",
+    "reviewer2": "Reviewer 2 audit",
     "stub": "Studio needs the full paper to work from. Attach the PDF to draw its architecture, trace its algorithm and audit its claims.",
     "withoutAi": "Built without an AI model, so expect a rough version.",
     "loading": {
@@ -428,16 +467,17 @@
       "json": "Data"
     },
     "refine": "Refine this visual",
-    "refinePlaceholder": "Refine this visual… e.g. add a slider for λ, test an edge case, or combine with a chart",
+    "refinePlaceholder": "Refine this visual, e.g. add a slider for λ or test an edge case",
     "refining": "Refining… this can take a minute",
     "kinds": {
-      "custom_lab": "Interactive Lab",
-      "algorithm": "Algorithm Trace",
-      "architecture": "Architecture Zoom",
-      "table_chart": "Custom Chart",
-      "micro_sim": "Micro-Simulation",
-      "prereq": "Prerequisite Graph",
-      "reviewer2": "Reviewer 2 Audit"
+      "custom_lab": "Interactive lab",
+      "algorithm": "Algorithm trace",
+      "architecture": "Architecture zoom",
+      "table_chart": "Custom chart",
+      "micro_sim": "Micro-simulation",
+      "prereq": "Prerequisites",
+      "reviewer2": "Reviewer 2 audit",
+      "algorithm_spec": "Algorithm spec"
     },
     "kindHints": {
       "custom_lab": "A small interactive page that can combine diagrams, sliders, animation and a running algorithm.",
@@ -510,6 +550,22 @@
         "Be stricter about statistics",
         "Suggest a fix for each weakness"
       ]
+    },
+    "buildFailed": "Couldn't build this artifact",
+    "stubTitle": "This paper has no PDF yet",
+    "missingTitle": "Artifact not found",
+    "chartData": "Chart data",
+    "chartItem": "Item",
+    "spec": {
+      "problem": "Problem formulation",
+      "equations": "Key equations",
+      "hyperparameters": "Hyperparameters",
+      "parameter": "Parameter",
+      "value": "Value",
+      "note": "Note",
+      "steps": "Algorithm steps",
+      "skeleton": "Python skeleton",
+      "checks": "Validation checks"
     }
   },
   "multiStudio": {
@@ -556,7 +612,6 @@
     },
     "names": {
       "flow": "Diagram",
-      "chart": "Chart",
       "anim": "Animation"
     },
     "invalid": "This visual couldn't be drawn. Show its source",
@@ -609,14 +664,15 @@
     "stopped": "Stopped",
     "stoppedEarly": "Stopped before an answer arrived.",
     "send": "Send",
-    "suggestQuestions": "Suggest questions"
+    "suggestQuestions": "Suggest questions",
+    "conversation": "Conversation"
   },
   "settings": {
     "title": "Settings",
     "general": "General",
     "providers": "AI providers",
     "routing": "Models",
-    "academic": "Academic Search",
+    "academic": "Academic search",
     "academicHint": "All keys are optional and stored locally only. If left empty, Folia still searches OpenAlex, Semantic Scholar and arXiv using public rate limits.",
     "openalexKey": "OpenAlex API key",
     "openalexKeyHint": "Optional. Unlocks higher daily request quotas from OpenAlex.",
@@ -675,7 +731,7 @@
     "copyJson": "Copy configuration",
     "saveSettings": "Save",
     "saved": "Settings saved",
-    "usage": "Usage & savings",
+    "usage": "Usage and savings",
     "budgetMode": "Token budget",
     "budgetModes": {
       "eco": {
@@ -728,7 +784,7 @@
       "emptyWindow": "No AI calls in this window.",
       "monthlyBudget": "Monthly budget",
       "ofBudget": "{{cost}} / {{budget}} · {{percent}}",
-      "byProvider": "By provider & live limits",
+      "byProvider": "By provider and live limits",
       "providerTotal": "{{tokens}} tokens · {{cost}}",
       "liveLimits": "Live limits",
       "requestsMin": "Requests / min",
@@ -750,7 +806,7 @@
       }
     },
     "operations": {
-      "algorithm_spec": "Algorithm spec (Paper → Code)",
+      "algorithm_spec": "Algorithm spec",
       "algorithm_trace": "Algorithm trace",
       "architecture_flow": "Architecture flow",
       "auto_group": "Auto-group topics",
@@ -790,7 +846,7 @@
     "liveModelsHint": "Models and prices from the providers you have connected.",
     "refreshModels": "Refresh models",
     "refreshModelsFailed": "Couldn't refresh the model lists",
-    "noLocalModels": "No models detected — click Detect",
+    "noLocalModels": "No models found. Press Detect.",
     "perMillion": "{{input}} / {{output}} /M",
     "localFree": "Local",
     "planIncluded": "Included in your plan",
@@ -798,7 +854,7 @@
     "monthlyBudget": "Monthly budget ($ USD)",
     "monthlyBudgetHint": "Folia warns you from 80% of this amount. It does not stop calls.",
     "noBudgetLimit": "No limit",
-    "mcpCounts": "{{tools}} tools · {{resources}} resources · {{prompts}} prompts",
+    "mcpCounts": "{{tools}} tools, {{resources}} resources and {{prompts}} prompts",
     "agentSecurity": {
       "title": "Agent security",
       "requireMcpToken": "Require bearer token for Streamable HTTP (/mcp)",
@@ -806,13 +862,28 @@
     },
     "agentTokens": {
       "title": "Scoped agent tokens",
-      "namePlaceholder": "Token label (e.g. Claude Code)",
-      "dailyBudget": "Daily USD budget cap",
+      "namePlaceholder": "Claude Code on the laptop",
+      "dailyBudget": "Daily budget (USD)",
       "create": "Create token",
-      "copyOnce": "Copy this token now — it won't be shown again.",
+      "copyOnce": "Copy this token now. It won't be shown again.",
       "revoked": "Revoked",
-      "revoke": "Revoke"
-    }
+      "name": "Name",
+      "scopes": "What it may do",
+      "scopeNames": {
+        "read": "Read the library",
+        "discover": "Search for papers",
+        "write": "Change the library",
+        "spend_llm": "Spend on AI models"
+      },
+      "perDay": "Up to {{cost}} a day",
+      "revokeNamed": "Revoke {{name}}",
+      "confirmRevoke": "Revoke?"
+    },
+    "engine": "Engine",
+    "address": "Address",
+    "provider": "Provider",
+    "mcpTransport": "Connection type",
+    "mcpConfig": "Client configuration"
   },
   "agents": {
     "title": "Agent Hub",
@@ -829,11 +900,11 @@
     "project": "Project",
     "paper": "Paper",
     "selectPaper": "Select a paper…",
-    "budgetCap": "Run USD budget cap",
-    "requireApproval": "Pause for approval",
-    "goalPlaceholder": "Describe the research goal or claim to investigate…",
+    "budgetCap": "Spending limit (USD)",
+    "requireApproval": "Ask me before importing or writing",
+    "goalPlaceholder": "For example: does retrieval reduce hallucination in long documents?",
     "startRun": "Start run",
-    "noRuns": "No autonomous runs yet. Launch one above or trigger one via MCP, CLI, or A2A.",
+    "noRuns": "Write a goal above and start one. Runs launched over MCP, the CLI or A2A also appear here.",
     "approve": "Approve",
     "cancel": "Cancel",
     "kinds": {
@@ -841,7 +912,7 @@
       "batch_ingest": "Batch ingest",
       "paper_deep_analysis": "Paper deep analysis",
       "sota_synthesis": "SOTA synthesis",
-      "algorithm_spec": "Algorithm spec (Paper → Code)",
+      "algorithm_spec": "Algorithm spec (paper to code)",
       "claim_verification": "Claim verification",
       "watcher_sweep": "Watcher sweep"
     },
@@ -853,27 +924,59 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     },
-    "noReviews": "All caught up — no agent contributions are waiting for review.",
+    "noReviews": "When an agent adds a block or an artifact to one of your papers, it waits here until you accept it.",
     "livingBlock": "Living Paper block",
     "studioArtifact": "Studio artifact",
     "addedBy": "Added by {{actor}}",
     "accept": "Accept",
     "discard": "Discard",
-    "watcherName": "Watcher name",
-    "watcherQuery": "Topic or keywords to monitor",
-    "intervalHours": "Interval (hours)",
-    "autoImport": "Auto-import",
-    "noWatchers": "No literature watchers configured yet.",
-    "everyHours": "Every {{hours}}h",
+    "watcherName": "Name",
+    "watcherQuery": "Topic or keywords",
+    "intervalHours": "Every (hours)",
+    "autoImport": "Import new open-access papers automatically",
+    "noWatchers": "A watcher repeats a search on a schedule and tells you which papers are new.",
+    "everyHours": "Every {{hours}} h",
     "lastRun": "Last run",
-    "watcherFound": "{{count}} new candidate(s) found in latest sweep.",
     "runNow": "Run now",
-    "noAudit": "No agent actions recorded yet.",
+    "noAudit": "Every action an agent takes in Folia is listed here.",
     "auditCols": {
       "time": "Time",
       "actor": "Actor",
       "action": "Action",
       "summary": "Summary"
+    },
+    "goal": "Goal",
+    "noRunsTitle": "No runs yet",
+    "noReviewsTitle": "Nothing to review",
+    "noWatchersTitle": "No watchers yet",
+    "noAuditTitle": "No activity yet",
+    "spentOf": "{{spent}} of {{limit}}",
+    "createWatcher": "Create watcher",
+    "watcherQueryPlaceholder": "For example: sparse attention for long context",
+    "watcherFound_one": "{{count}} new paper in the last sweep",
+    "watcherFound_other": "{{count}} new papers in the last sweep",
+    "verdict": {
+      "supported": "Supported",
+      "partially_supported": "Partly supported",
+      "contradicted": "Contradicted",
+      "insufficient_evidence": "Not enough evidence"
+    },
+    "outcome": {
+      "evidence": "Evidence",
+      "page": "p. {{page}}",
+      "candidates_one": "{{count}} paper found",
+      "candidates_other": "{{count}} papers found",
+      "inLibrary": "In your library",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "imported_one": "{{count}} paper imported",
+      "imported_other": "{{count}} papers imported",
+      "skipped_one": "{{count}} could not be imported",
+      "skipped_other": "{{count}} could not be imported",
+      "openArtifact": "Open in Studio",
+      "raw": "Raw data",
+      "steps": "Steps",
+      "nothingYet": "Nothing to show yet."
     }
   }
 }

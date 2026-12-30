@@ -10,20 +10,20 @@ import type {
   StudioArtifactScope,
   StudioLaunchDraft,
 } from '../../types/folia';
-import { Button, IconButton } from '../common/ui';
+import { FIELD } from '../common/field';
+import { Button, IconButton, Kbd } from '../common/ui';
 import { Choice } from './ArtifactControls';
 
 export type ComposerRequest = Omit<StudioLaunchDraft, 'token' | 'autoRun' | 'kind'> & { kind: StudioArtifactKind };
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div className="grid gap-x-6 gap-y-2 border-b border-line py-4 @2xl:grid-cols-[88px_minmax(0,1fr)]">
-    <h3 className="pt-1 text-[13px] text-ink-3">{label}</h3>
+    <h3 className="pt-1 text-[13px] font-medium text-ink-2">{label}</h3>
     <div className="min-w-0">{children}</div>
   </div>
 );
 
-const SELECT =
-  'mt-2 h-8 w-full max-w-md truncate border-b border-line-strong bg-transparent text-[13px] focus:border-accent';
+const SELECT = `${FIELD} mt-2.5 max-w-md truncate`;
 
 /** The `+ New` canvas. Mount it with a new `key` to start from another draft. */
 export const ArtifactComposer: React.FC<{
@@ -80,24 +80,24 @@ export const ArtifactComposer: React.FC<{
         e.preventDefault();
         submit();
       }}
-      className="mx-auto w-full max-w-[54rem] px-8 pb-12 pt-8"
+      className="mx-auto w-full max-w-[54rem] px-5 pb-12 @2xl:px-8 pt-8"
     >
       <h2 className="text-lg font-semibold leading-snug">{t('studio.newArtifact')}</h2>
       <p className="mb-3 mt-1 text-sm text-ink-2">{t('studio.composerHint')}</p>
 
       <Row label={t('studio.format')}>
-        <div className="-ml-2.5 flex flex-wrap gap-0.5">
+        <div className="flex flex-wrap gap-0.5">
           {COMPOSER_KINDS.map((k) => (
             <Choice key={k} selected={kind === k} onClick={() => setKind(k)}>
               {t(`studio.kinds.${k}`)}
             </Choice>
           ))}
         </div>
-        <p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{t(`studio.kindHints.${kind}`)}</p>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">{t(`studio.kindHints.${kind}`)}</p>
       </Row>
 
       <Row label={t('studio.focus')}>
-        <div className="-ml-2.5 flex flex-wrap gap-0.5">
+        <div className="flex flex-wrap gap-0.5">
           <Choice selected={scope === 'paper'} onClick={() => setScope('paper')}>
             {t('copilot.scopes.full_paper')}
           </Choice>
@@ -154,7 +154,7 @@ export const ArtifactComposer: React.FC<{
                 className="max-h-44 max-w-[75%] rounded border border-line bg-white object-contain"
               />
             ) : (
-              <p className="line-clamp-5 min-w-0 flex-1 border-l-2 border-accent pl-3 text-[13px] leading-relaxed text-ink-2">
+              <p className="line-clamp-5 min-w-0 flex-1 rounded-lg bg-accent-soft px-3 py-2.5 text-[13px] leading-relaxed text-ink-2">
                 {crop.text}
               </p>
             )}
@@ -190,7 +190,7 @@ export const ArtifactComposer: React.FC<{
           }}
           placeholder={t('studio.requestPlaceholder')}
           aria-label={t('studio.request')}
-          className="field-sizing-content block max-h-72 min-h-20 w-full resize-none bg-transparent pt-1 text-[15px] leading-relaxed"
+          className="field-sizing-content block max-h-72 min-h-24 w-full resize-none rounded-lg border border-line-control/70 bg-elevated px-3 py-2.5 text-[14.5px] leading-relaxed transition-[border-color,box-shadow] focus-ring"
         />
         <div className="-ml-2 mt-2">
           {ideas.map((idea) => (
@@ -198,7 +198,7 @@ export const ArtifactComposer: React.FC<{
               key={idea}
               type="button"
               onClick={() => applyIdea(idea)}
-              className="block rounded-md px-2 py-1 text-left text-[13px] leading-snug text-ink-2 hover:bg-hover hover:text-ink"
+              className="block rounded-md px-2 py-1 text-left text-[13px] leading-snug text-ink-2 transition-colors hover:bg-hover hover:text-ink"
             >
               {idea}
             </button>
@@ -210,7 +210,10 @@ export const ArtifactComposer: React.FC<{
         <Button type="submit" variant="primary">
           {t('studio.createArtifact')}
         </Button>
-        <kbd className="font-sans text-xs text-ink-3">Ctrl ↵</kbd>
+        <span className="flex items-center gap-1" aria-hidden>
+          <Kbd>Ctrl</Kbd>
+          <Kbd>Enter</Kbd>
+        </span>
       </div>
     </form>
   );

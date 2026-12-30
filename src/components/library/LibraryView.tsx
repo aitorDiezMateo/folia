@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Link2,
   Loader2,
+  PanelLeft,
   Plus,
   Quote,
   Search,
@@ -20,31 +21,55 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { detectIdentifier, cleanSnippet, isMetadataOnly, readableSummary } from '../../services/paper';
+import { searchable } from '../../services/platform';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { Paper, PaperStatus, SearchHit } from '../../types/folia';
 import { AttachPdfButton } from '../common/AttachPdfButton';
-import { Button, ConfirmDelete, IconButton, MenuItem, PageChip, Popover, SkeletonLines, Spinner } from '../common/ui';
+import {
+  Button,
+  ConfirmDelete,
+  EmptyState,
+  IconButton,
+  Kbd,
+  MenuItem,
+  PageChip,
+  PageHeader,
+  Popover,
+  SkeletonLines,
+  SkeletonPapers,
+  Spinner,
+} from '../common/ui';
+import { FIELD } from '../common/field';
 
-const GROUP_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#E11D48', '#0891B2'];
+/** Stored with each topic, so the values stay as they are. */
+const GROUP_COLORS = [
+  { value: '#2563EB', name: 'blue' },
+  { value: '#059669', name: 'green' },
+  { value: '#D97706', name: 'amber' },
+  { value: '#7C3AED', name: 'violet' },
+  { value: '#E11D48', name: 'red' },
+  { value: '#0891B2', name: 'cyan' },
+];
 
 const STATUSES: PaperStatus[] = ['unread', 'reading', 'read', 'cited'];
 
+/** Shape says it as well as colour: empty, half full, full, and full with a ring. */
 const STATUS_DOT: Record<PaperStatus, string> = {
   unread: 'border-[1.5px] border-ink-3',
-  reading: 'bg-blue-500',
-  read: 'bg-emerald-500',
-  cited: 'bg-violet-500',
+  reading: 'border-[1.5px] border-accent bg-[linear-gradient(90deg,var(--accent)_50%,transparent_50%)]',
+  read: 'bg-ok',
+  cited: 'border-[1.5px] border-cited bg-[radial-gradient(var(--cited)_38%,transparent_45%)]',
 };
 
 const StatusDot: React.FC<{ status: PaperStatus; className?: string }> = ({ status, className = '' }) => (
-  <span className={`inline-block size-2.5 rounded-full ${STATUS_DOT[status]} ${className}`} />
+  <span aria-hidden className={`inline-block size-2.5 rounded-full ${STATUS_DOT[status]} ${className}`} />
 );
 
 /* ---------- Left rail ---------- */
 
 const RailHeading: React.FC<{ children: React.ReactNode; action?: React.ReactNode }> = ({ children, action }) => (
   <div className="flex h-7 items-center justify-between pl-2.5 pr-1">
-    <h2 className="text-xs text-ink-3">{children}</h2>
+    <h2 className="text-xs font-medium text-ink-3">{children}</h2>
     {action}
   </div>
 );
@@ -54,13 +79,13 @@ const RailRow: React.FC<{
   onClick: () => void;
   icon?: React.ReactNode;
   label: string;
-  count: number;
+  count?: number;
   remove?: React.ReactNode;
 }> = ({ active, onClick, icon, label, count, remove }) => (
   <div className={`group relative flex items-center rounded-md ${active ? 'bg-active' : 'hover:bg-hover'}`}>
     <button
       type="button"
-      aria-current={active}
+      aria-current={active || undefined}
       onClick={onClick}
       className={`flex h-7 min-w-0 flex-1 items-center gap-2.5 pl-2.5 text-left text-[13px] ${active ? 'font-medium text-ink' : 'text-ink-2'}`}
     >
@@ -68,20 +93,17 @@ const RailRow: React.FC<{
       <span className="truncate">{label}</span>
     </button>
     <span
-      className={`shrink-0 pr-2.5 text-xs tabular-nums text-ink-3 ${remove ? 'group-focus-within:opacity-0 group-hover:opacity-0' : ''}`}
+      className={`shrink-0 pl-2 pr-2.5 text-xs tabular-nums text-ink-3 ${remove ? 'transition-opacity group-has-[.reveal:focus-within]:opacity-0 group-hover:opacity-0 [@media(hover:none)]:pr-8' : ''}`}
     >
       {count}
     </span>
     {remove && (
-      <span className="absolute right-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">{remove}</span>
+      <span className="reveal absolute right-0.5">{remove}</span>
     )}
   </div>
 );
 
-const RAIL_INPUT =
-  'h-7 w-full rounded-md border border-line-strong bg-elevated px-2 text-[13px] focus:border-accent';
-
-const LibraryRail: React.FC = () => {
+const LibraryRail: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const { t } = useTranslation();
   const {
     projects,
@@ -90,6 +112,8 @@ const LibraryRail: React.FC = () => {
     activeGroupId,
     statusFilter,
     papers,
+    loading,
+    backendOnline,
     selectProject,
     createProject,
     deleteProject,
@@ -105,7 +129,7 @@ const LibraryRail: React.FC = () => {
 
   const [creating, setCreating] = useState<'project' | 'group' | null>(null);
   const [name, setName] = useState('');
-  const [color, setColor] = useState(GROUP_COLORS[0]);
+  const [color, setColor] = useState(GROUP_COLORS[0].value);
   const [clustering, setClustering] = useState(false);
 
   const run = async (task: () => Promise<void>) => {
@@ -143,10 +167,18 @@ const LibraryRail: React.FC = () => {
       URL.revokeObjectURL(url);
     });
 
+  /** Nothing is known yet, so no zeros and no "you have none". */
+  const waiting = (loading || !backendOnline) && !papers.length;
   const inGroup = activeGroupId ? papers.filter((p) => p.group_ids.includes(activeGroupId)) : papers;
 
   return (
-    <aside className="flex w-[236px] shrink-0 flex-col overflow-y-auto border-r border-line bg-rail px-2 pb-2 pt-3">
+    <aside
+      aria-label={t('library.rail')}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      className={`w-[244px] shrink-0 flex-col overflow-y-auto border-r border-line bg-rail px-2 pb-2 pt-3 md:flex ${
+        open ? 'absolute inset-y-0 left-0 z-panel flex shadow-float md:static md:shadow-none' : 'hidden'
+      }`}
+    >
       <section>
         <RailHeading
           action={
@@ -167,10 +199,11 @@ const LibraryRail: React.FC = () => {
               onBlur={() => !name.trim() && setCreating(null)}
               placeholder={t('library.projectName')}
               aria-label={t('library.projectName')}
-              className={RAIL_INPUT}
+              className={FIELD}
             />
           </form>
         )}
+        {loading && waiting && !projects.length && <SkeletonLines lines={2} className="px-2.5 py-1.5" />}
         {projects.map((p) => (
           <RailRow
             key={p.id}
@@ -203,7 +236,7 @@ const LibraryRail: React.FC = () => {
               st === 'all' ? <BookOpen className="size-3 shrink-0 text-ink-3" /> : <StatusDot status={st} className="mx-px shrink-0" />
             }
             label={t(`library.status.${st}`)}
-            count={st === 'all' ? inGroup.length : inGroup.filter((p) => p.status === st).length}
+            count={waiting ? undefined : st === 'all' ? inGroup.length : inGroup.filter((p) => p.status === st).length}
           />
         ))}
       </section>
@@ -232,7 +265,7 @@ const LibraryRail: React.FC = () => {
           {t('library.topicGroups')}
         </RailHeading>
         {creating === 'group' && (
-          <form onSubmit={submit} className="space-y-2 px-1 pb-2">
+          <form onSubmit={submit} className="fade-up space-y-2 px-1 pb-2">
             <input
               autoFocus
               value={name}
@@ -240,27 +273,36 @@ const LibraryRail: React.FC = () => {
               onKeyDown={(e) => e.key === 'Escape' && setCreating(null)}
               placeholder={t('library.groupName')}
               aria-label={t('library.groupName')}
-              className={RAIL_INPUT}
+              className={FIELD}
             />
-            <div className="flex items-center gap-2 px-1">
-              {GROUP_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={c}
-                  aria-pressed={color === c}
-                  onClick={() => setColor(c)}
-                  className="size-3.5 rounded-full outline-offset-2"
-                  style={{ backgroundColor: c, outline: color === c ? `1.5px solid ${c}` : 'none' }}
-                />
-              ))}
-              <Button type="submit" variant="link" className="ml-auto text-xs" disabled={!name.trim()}>
+            <div className="flex items-center justify-between">
+              <div role="group" aria-label={t('library.topicColor')} className="flex">
+                {GROUP_COLORS.map((c) => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    aria-label={t(`library.colors.${c.name}`)}
+                    aria-pressed={color === c.value}
+                    onClick={() => setColor(c.value)}
+                    className="flex size-6 items-center justify-center rounded-md hover:bg-hover"
+                  >
+                    <span
+                      className="size-3 rounded-full"
+                      style={{
+                        backgroundColor: c.value,
+                        boxShadow: color === c.value ? `0 0 0 2px var(--bg-rail), 0 0 0 3.5px ${c.value}` : undefined,
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+              <Button type="submit" variant="outline" size="sm" disabled={!name.trim()}>
                 {t('library.create')}
               </Button>
             </div>
           </form>
         )}
-        {groups.length === 0 && creating !== 'group' && (
+        {groups.length === 0 && creating !== 'group' && !waiting && (
           <p className="px-2.5 py-1 text-xs leading-relaxed text-ink-3">{t('library.noGroups')}</p>
         )}
         {groups.map((g) => (
@@ -285,6 +327,7 @@ const LibraryRail: React.FC = () => {
       </section>
 
       <div className="mt-auto pt-6">
+        <h2 className="px-2.5 pb-1 text-xs font-medium text-ink-3">{t('library.projectTools')}</h2>
         <Button
           icon={<Table2 className="size-3.5" />}
           disabled={!papers.length}
@@ -366,9 +409,8 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
   const authors = paper.authors.slice(0, 3).join(', ') + (paper.authors.length > 3 ? ' et al.' : '');
   const meta = [
     authors || t('library.unknownAuthors'),
-    paper.year,
-    paper.venue,
-    !stub && paper.page_count > 0 && `${paper.page_count} pp.`,
+    [paper.venue, paper.year].filter(Boolean).join(', '),
+    !stub && paper.page_count > 0 && t('library.pages', { count: paper.page_count }),
   ].filter(Boolean);
 
   const toggleTopic = (id: string) =>
@@ -387,9 +429,9 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
             type="button"
             onClick={toggle}
             aria-expanded={open}
-            title={t(`library.status.${paper.status}`)}
+            data-tip={t(`library.status.${paper.status}`)}
             aria-label={t('library.changeStatus', { status: t(`library.status.${paper.status}`) })}
-            className="-ml-1.5 flex size-6 items-center justify-center rounded-full hover:bg-active"
+            className="-ml-1.5 flex size-6 items-center aria-expanded:bg-active justify-center rounded-full hover:bg-active"
           >
             <StatusDot status={paper.status} />
           </button>
@@ -413,7 +455,7 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
       </Popover>
 
       <div className="min-w-0 flex-1">
-        <h3 className="text-[15.5px] font-semibold leading-snug">
+        <h2 className="text-[15.5px] font-semibold leading-snug">
           <button
             type="button"
             onClick={() => openPaperTab(paper.id)}
@@ -421,14 +463,20 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
           >
             {paper.title}
           </button>
-        </h3>
+        </h2>
 
-        <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{meta.join(' · ')}</p>
+        <p className="mt-1 flex flex-wrap gap-x-4 text-[13px] leading-relaxed text-ink-2">
+          {meta.map((part, i) => (
+            <span key={i} className={i ? 'tabular-nums text-ink-3' : undefined}>
+              {part}
+            </span>
+          ))}
+        </p>
         {(topics.length > 0 || stub) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-ink-2">
             {topics.map((g) => (
               <span key={g.id} className="inline-flex min-w-0 items-center gap-1.5">
-                <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: g.color }} />
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: g.color }} />
                 {g.name}
               </span>
             ))}
@@ -455,7 +503,7 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
           summary && (
             <button
               type="button"
-              title={t('library.editSummary')}
+              data-tip={t('library.editSummary')}
               onClick={() => setEditing('summary')}
               className="mt-2 line-clamp-3 max-w-[78ch] cursor-text text-left text-sm leading-relaxed text-ink-2"
             >
@@ -480,7 +528,7 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
         ) : paper.quick_notes ? (
           <button
             type="button"
-            title={t('library.editNote')}
+            data-tip={t('library.editNote')}
             onClick={() => setEditing('note')}
             className="mt-2 flex max-w-[78ch] cursor-text gap-2 text-left text-[13px] leading-relaxed"
           >
@@ -491,17 +539,15 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
           <button
             type="button"
             onClick={() => setEditing('note')}
-            className="-mb-3.5 mt-1.5 block text-[13px] text-ink-3 opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+            className="reveal -mb-3.5 mt-1.5 flex items-center gap-1 text-[13px] text-ink-3 hover:text-ink"
           >
-            + {t('library.note')}
+            <Plus className="size-3.5" />
+            {t('library.addNote')}
           </button>
         )}
       </div>
 
-      <div className="flex h-fit shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100">
-        <IconButton label={t('library.openReader')} onClick={() => openPaperTab(paper.id)}>
-          <BookOpen className="size-4" />
-        </IconButton>
+      <div className="reveal flex h-fit shrink-0 items-center">
         <IconButton
           label={t('discover.explorePaper')}
           onClick={() =>
@@ -537,7 +583,6 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
                 >
                   <input
                     type="checkbox"
-                    className="accent-accent-solid"
                     checked={paper.group_ids.includes(g.id)}
                     onChange={() => toggleTopic(g.id)}
                   />
@@ -573,6 +618,8 @@ const AddPaper: React.FC = () => {
     <div className="flex shrink-0">
       <input
         ref={fileRef}
+        tabIndex={-1}
+        aria-hidden
         type="file"
         multiple
         accept=".pdf,application/pdf"
@@ -617,7 +664,7 @@ const AddPaper: React.FC = () => {
               {t('library.chooseFiles')}
             </MenuItem>
             <form
-              className="flex items-center gap-2 px-2 py-1"
+              className="mt-1 border-t border-line px-2 pb-1.5 pt-2.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!valid) return;
@@ -626,24 +673,41 @@ const AddPaper: React.FC = () => {
                 void importByIdentifier(valid);
               }}
             >
-              <Link2 className="size-4 shrink-0 text-ink-3" />
-              <input
-                autoFocus
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={t('library.importIdPlaceholder')}
-                aria-label={t('library.importIdPlaceholder')}
-                className="h-7 min-w-0 flex-1 bg-transparent text-[13px]"
-              />
-              <Button type="submit" variant="link" disabled={!valid}>
-                {t('library.importBtn')}
-              </Button>
+              <label htmlFor="library-import-id" className="flex items-center gap-2 text-xs font-medium text-ink-2">
+                <Link2 className="size-3.5 text-ink-3" />
+                {t('library.importIdPlaceholder')}
+              </label>
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  id="library-import-id"
+                  autoFocus
+                  spellCheck={false}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="10.1145/3292500"
+                  aria-invalid={Boolean(identifier.trim()) && !valid}
+                  className={FIELD}
+                />
+                <Button type="submit" variant="primary" disabled={!valid}>
+                  {t('library.importBtn')}
+                </Button>
+              </div>
             </form>
           </>
         )}
       </Popover>
     </div>
   );
+};
+
+type SortKey = 'added' | 'year' | 'title';
+const SORT_STORE = 'folia_library_sort';
+
+const byTitle = (a: Paper, b: Paper) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+const SORTS: Record<SortKey, (a: Paper, b: Paper) => number> = {
+  added: (a, b) => b.created_at.localeCompare(a.created_at),
+  year: (a, b) => (b.year || 0) - (a.year || 0) || byTitle(a, b),
+  title: byTitle,
 };
 
 export const LibraryView: React.FC = () => {
@@ -661,9 +725,12 @@ export const LibraryView: React.FC = () => {
     openPaperTab,
     setActiveGroupId,
     setStatusFilter,
+    openDiscover,
     notify,
   } = useFoliaStore();
 
+  const [railOpen, setRailOpen] = useState(false);
+  const [sort, setSort] = useState<SortKey>(() => (localStorage.getItem(SORT_STORE) as SortKey | null) || 'added');
   const [query, setQuery] = useState('');
   const [scopeAll, setScopeAll] = useState(false);
   const [hits, setHits] = useState<{ query: string; items: SearchHit[] } | null>(null);
@@ -675,14 +742,18 @@ export const LibraryView: React.FC = () => {
   const identifier = detectIdentifier(query);
 
   const visible = useMemo(() => {
-    const words = identifier ? [] : query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return papers.filter((p) => {
+    const words = identifier ? [] : searchable(query.trim()).split(/\s+/).filter(Boolean);
+    const matching = papers.filter((p) => {
       if (activeGroupId && !p.group_ids.includes(activeGroupId)) return false;
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
-      const hay = `${p.title} ${p.authors.join(' ')} ${p.venue} ${p.year ?? ''} ${p.quick_notes}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
+      const hay = `${p.title} ${p.authors.join(' ')} ${p.venue} ${p.year ?? ''} ${p.quick_notes}`;
+      return !words.length || words.every((w) => searchable(hay).includes(w));
     });
-  }, [papers, activeGroupId, statusFilter, query, identifier]);
+    return matching.sort(SORTS[sort] || SORTS.added);
+  }, [papers, activeGroupId, statusFilter, query, identifier, sort]);
+
+  // A choice in the floating rail shows its result.
+  useEffect(() => setRailOpen(false), [activeProjectId, activeGroupId, statusFilter]);
 
   const clearSearch = () => {
     searchSeq.current += 1;
@@ -721,30 +792,43 @@ export const LibraryView: React.FC = () => {
 
   const filtered = Boolean(group || statusFilter !== 'all' || query.trim());
 
-  return (
-    <div className="flex min-h-0 flex-1">
-      <LibraryRail />
+  const waiting = loading && !papers.length;
+  const empty = !waiting && papers.length === 0;
 
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-8 pb-24 pt-9 lg:px-12">
-          <header className="flex items-start justify-between gap-6">
-            <div className="min-w-0">
-              <h1 className="truncate text-2xl font-semibold tracking-[-0.018em]">
-                {project?.name || t('app.library')}
-              </h1>
-              <p className="mt-1 text-sm text-ink-2">
-                {[project?.description, t('library.paperCount', { count: papers.length })].filter(Boolean).join(' · ')}
-              </p>
-            </div>
-            <AddPaper />
-          </header>
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      {railOpen && (
+        <div
+          aria-hidden
+          className="fade-in absolute inset-0 z-panel bg-scrim md:hidden"
+          onClick={() => setRailOpen(false)}
+        />
+      )}
+      <LibraryRail open={railOpen} onClose={() => setRailOpen(false)} />
+
+      <main aria-busy={waiting} className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-5xl px-5 pb-24 pt-6 sm:px-8 md:pt-9 lg:px-12">
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<PanelLeft className="size-3.5" />}
+            className="mb-4 md:hidden"
+            aria-expanded={railOpen}
+            onClick={() => setRailOpen(true)}
+          >
+            {t('library.projectsAndTopics')}
+          </Button>
+          <PageHeader title={project?.name || t('app.library')} actions={empty ? undefined : <AddPaper />}>
+            {project?.description}
+          </PageHeader>
 
           <form
             onSubmit={submit}
-            className="mt-6 flex h-11 items-center gap-3 rounded-lg bg-hover pl-3.5 pr-1.5 ring-1 ring-transparent transition focus-within:bg-canvas focus-within:ring-accent"
+            className="focus-ring mt-6 flex h-11 items-center gap-2.5 rounded-lg border border-line-control/70 bg-elevated pl-3.5 pr-1.5 transition-[border-color,box-shadow]"
           >
             {searching ? <Spinner className="shrink-0" /> : <Search className="size-4 shrink-0 text-ink-3" />}
             <input
+              data-view-search
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -753,55 +837,56 @@ export const LibraryView: React.FC = () => {
               onKeyDown={(e) => e.key === 'Escape' && clearSearch()}
               placeholder={t('library.omnibar')}
               aria-label={t('library.omnibar')}
-              className="h-full min-w-0 flex-1 bg-transparent text-sm"
+              className="h-full min-w-0 flex-1 truncate bg-transparent text-sm"
             />
             {identifier ? (
               <Button type="submit" variant="primary">
-                {t('library.importPaper')} ↵
+                {t('library.importPaper')}
               </Button>
             ) : (
               <>
+                {!query && <Kbd className="mr-1.5 hidden sm:inline-flex">/</Kbd>}
                 {query.trim() && hits?.query !== query.trim() && !searching && (
-                  <button type="submit" className="hidden shrink-0 text-xs text-ink-3 hover:text-ink sm:block">
-                    {t('library.searchInside')} ↵
-                  </button>
+                  <Button type="submit" size="sm" className="hidden sm:inline-flex">
+                    {t('library.searchInside')}
+                    <Kbd>↵</Kbd>
+                  </Button>
                 )}
                 {query && (
                   <IconButton label={t('library.clearSearch')} onClick={clearSearch}>
                     <X className="size-3.5" />
                   </IconButton>
                 )}
-                <button
-                  type="button"
-                  aria-pressed={scopeAll}
-                  title={t('library.scopeHint')}
-                  onClick={() => {
-                    setScopeAll(!scopeAll);
-                    if (hits) void runSearch(!scopeAll);
-                  }}
-                  className="h-8 shrink-0 rounded-md px-2.5 text-xs text-ink-3 hover:bg-hover"
-                >
-                  <span className={scopeAll ? '' : 'font-medium text-ink'}>{t('library.scopeProject')}</span>
-                  <span className="mx-1 opacity-50">/</span>
-                  <span className={scopeAll ? 'font-medium text-ink' : ''}>{t('library.scopeWorkspace')}</span>
-                </button>
+                {projects.length > 1 && (query || hits) && (
+                  <select
+                    aria-label={t('library.scopeHint')}
+                    value={scopeAll ? 'all' : 'project'}
+                    onChange={(e) => {
+                      const all = e.target.value === 'all';
+                      setScopeAll(all);
+                      if (hits) void runSearch(all);
+                    }}
+                    className="h-7 shrink-0 rounded-md bg-hover pl-2 text-xs text-ink-2"
+                  >
+                    <option value="project">{t('library.scopeProject')}</option>
+                    <option value="all">{t('library.scopeWorkspace')}</option>
+                  </select>
+                )}
               </>
             )}
           </form>
 
           {hits && (
-            <section className="mt-8">
-              <div className="flex items-baseline justify-between border-b border-line pb-2.5">
-                <h2 className="text-[13px] font-medium">
+            <section className="mt-6">
+              <div className="flex items-baseline justify-between gap-4 border-b border-line pb-2.5">
+                <h2 role="status" className="text-[13px] font-medium">
                   {t('library.passages', { count: hits.items.length, query: hits.query })}
                 </h2>
                 <Button variant="link" className="text-[13px]" onClick={clearSearch}>
                   {t('library.clearSearch')}
                 </Button>
               </div>
-              {hits.items.length === 0 && (
-                <p className="py-10 text-center text-sm text-ink-2">{t('library.noPassages')}</p>
-              )}
+              {hits.items.length === 0 && <p className="py-6 text-sm text-ink-2">{t('library.noPassages')}</p>}
               {hits.items.map((hit) => (
                 <div
                   key={hit.chunk_id}
@@ -834,38 +919,74 @@ export const LibraryView: React.FC = () => {
             </section>
           )}
 
+          {!hits && papers.length > 0 && (
+            <div className="mt-5 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-2 text-[13px] text-ink-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <span role="status" className="tabular-nums">
+                  {filtered && visible.length !== papers.length
+                    ? t('library.showing', { shown: visible.length, total: papers.length })
+                    : t('library.paperCount', { count: papers.length })}
+                </span>
+                {(group || statusFilter !== 'all') && (
+                  <Button
+                    variant="link"
+                    className="text-[13px]"
+                    onClick={() => {
+                      setActiveGroupId(null);
+                      setStatusFilter('all');
+                    }}
+                  >
+                    {t('library.clearFilters')}
+                  </Button>
+                )}
+              </div>
+              <label className="flex items-center gap-1.5">
+                <span className="text-ink-3">{t('library.sortBy')}</span>
+                <select
+                  value={sort}
+                  onChange={(e) => {
+                    const next = e.target.value as SortKey;
+                    setSort(next);
+                    localStorage.setItem(SORT_STORE, next);
+                  }}
+                  className="h-7 rounded-md bg-transparent pl-1.5 font-medium text-ink hover:bg-hover"
+                >
+                  <option value="added">{t('library.sort.added')}</option>
+                  <option value="year">{t('library.sort.year')}</option>
+                  <option value="title">{t('library.sort.title')}</option>
+                </select>
+              </label>
+            </div>
+          )}
+
           {!hits && (
-            <section className="mt-3">
-              {loading && !papers.length ? (
-                <div className="space-y-10 py-8">
-                  <SkeletonLines lines={3} />
-                  <SkeletonLines lines={3} />
-                </div>
-              ) : papers.length === 0 ? (
+            <section>
+              {waiting ? (
+                <SkeletonPapers className="mt-4" />
+              ) : empty ? (
                 backendOnline && (
-                  <div className="py-24 text-center">
-                    <h2 className="text-base font-semibold">{t('library.emptyTitle')}</h2>
-                    <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-ink-2">
-                      {t('library.emptyDesc')}
-                    </p>
-                  </div>
+                  <EmptyState
+                    title={project ? t('library.emptyTitle') : t('library.noProject')}
+                    actions={
+                      <>
+                        {project && <AddPaper />}
+                        <Button
+                          variant="outline"
+                          icon={<Compass className="size-3.5" />}
+                          onClick={() => openDiscover()}
+                        >
+                          {t('library.findInDiscover')}
+                        </Button>
+                      </>
+                    }
+                  >
+                    {project && t('library.emptyDesc')}
+                  </EmptyState>
                 )
               ) : visible.length === 0 ? (
-                <div className="py-20 text-center text-sm text-ink-2">
-                  <p>{query.trim() ? t('library.noTitleMatch') : t('library.noFilterMatch')}</p>
-                  {filtered && !query.trim() && (
-                    <Button
-                      variant="link"
-                      className="mt-2"
-                      onClick={() => {
-                        setActiveGroupId(null);
-                        setStatusFilter('all');
-                      }}
-                    >
-                      {t('library.clearFilters')}
-                    </Button>
-                  )}
-                </div>
+                <p className="py-6 text-sm text-ink-2">
+                  {query.trim() ? t('library.noTitleMatch') : t('library.noFilterMatch')}
+                </p>
               ) : (
                 visible.map((paper) => <PaperRow key={paper.id} paper={paper} />)
               )}

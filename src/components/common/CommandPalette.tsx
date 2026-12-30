@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
+  Bot,
   Columns2,
   Compass,
   FileText,
@@ -19,7 +20,9 @@ import {
   Table2,
   Workflow,
 } from 'lucide-react';
+import { searchable } from '../../services/platform';
 import { useFoliaStore } from '../../stores/useFoliaStore';
+import { Kbd } from './ui';
 
 interface PaletteAction {
   id: string;
@@ -39,6 +42,9 @@ const Palette: React.FC = () => {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const [previousFocus] = useState(() => document.activeElement as HTMLElement | null);
+
+  useEffect(() => () => previousFocus?.focus?.(), [previousFocus]);
 
   const actions = useMemo<PaletteAction[]>(() => {
     const s = useFoliaStore.getState();
@@ -66,7 +72,7 @@ const Palette: React.FC = () => {
         id: `paper-${p.id}`,
         group: t('palette.papers'),
         label: p.title,
-        hint: hintParts.length ? hintParts.join(' · ') : undefined,
+        hint: hintParts.length ? hintParts.join(', ') : undefined,
         icon: <FileText className={ICON} />,
         run: () => s.openPaperTab(p.id),
       });
@@ -87,6 +93,7 @@ const Palette: React.FC = () => {
         id: 'library',
         group: g,
         label: t('app.library'),
+        hint: 'Alt+1',
         icon: <Library className={ICON} />,
         run: () => {
           s.setHomeView('library');
@@ -97,8 +104,17 @@ const Palette: React.FC = () => {
         id: 'discover',
         group: g,
         label: t('discover.paletteAction'),
+        hint: 'Alt+2',
         icon: <Compass className={ICON} />,
         run: () => s.openDiscover(),
+      },
+      {
+        id: 'agents',
+        group: g,
+        label: t('app.agents'),
+        hint: 'Alt+3',
+        icon: <Bot className={ICON} />,
+        run: () => s.openAgents(),
       },
       { id: 'sota', group: g, label: t('library.sotaMatrix'), icon: <Table2 className={ICON} />, run: () => s.setSotaModalOpen(true) },
       {
@@ -115,16 +131,16 @@ const Palette: React.FC = () => {
         icon: <Languages className={ICON} />,
         run: () => s.setUiLanguage(uiLanguage === 'en' ? 'es' : 'en'),
       },
-      { id: 'settings', group: g, label: t('settings.title'), icon: <Settings className={ICON} />, run: () => s.setSettingsOpen(true) }
+      { id: 'settings', group: g, label: t('settings.title'), hint: 'Ctrl+,', icon: <Settings className={ICON} />, run: () => s.setSettingsOpen(true) }
     );
     return list;
   }, [t, activeTabId, allPapersById, projects, isDark, uiLanguage]);
 
   const results = useMemo(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = searchable(query.trim()).split(/\s+/).filter(Boolean);
     const matched = words.length
       ? actions.filter((a) => {
-          const hay = `${a.label} ${a.hint || ''} ${a.group}`.toLowerCase();
+          const hay = searchable(`${a.label} ${a.hint || ''} ${a.group}`);
           return words.every((w) => hay.includes(w));
         })
       : actions;
@@ -144,7 +160,7 @@ const Palette: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[14vh] backdrop-blur-[3px] dark:bg-black/55"
+      className="fade-in fixed inset-0 z-modal flex items-start justify-center bg-scrim px-4 pt-[14vh] backdrop-blur-[2px]"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -162,6 +178,8 @@ const Palette: React.FC = () => {
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
+            aria-activedescendant={results[cursor] ? `palette-${results[cursor].id}` : undefined}
+            aria-label={t('app.commandPalette')}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -177,33 +195,51 @@ const Palette: React.FC = () => {
                 run(results[cursor]);
               } else if (e.key === 'Escape') {
                 close();
+              } else if (e.key === 'Tab') {
+                // The field is the only stop in the dialog; the arrows reach the results.
+                e.preventDefault();
               }
             }}
             placeholder={t('palette.placeholder')}
             className="h-12 w-full bg-transparent text-[15px]"
           />
         </div>
-        <div ref={listRef} id="palette-list" role="listbox" className="max-h-[46vh] overflow-y-auto p-1.5">
-          {results.length === 0 && <p className="px-3 py-8 text-center text-[13px] text-ink-3">{t('palette.empty')}</p>}
+        <div ref={listRef} id="palette-list" role="listbox" aria-label={t('app.commandPalette')} className="max-h-[46vh] overflow-y-auto p-1.5">
+          {results.length === 0 && <p className="px-3 py-6 text-[13px] text-ink-2">{t('palette.empty')}</p>}
           {results.map((item, i) => (
             <React.Fragment key={item.id}>
               {(i === 0 || results[i - 1].group !== item.group) && (
-                <div className="px-2.5 pb-1 pt-2.5 text-xs text-ink-3">{item.group}</div>
+                <div role="presentation" className="px-2.5 pb-1 pt-2.5 text-xs font-medium text-ink-3">{item.group}</div>
               )}
-              <button
-                type="button"
+              <div
+                id={`palette-${item.id}`}
                 role="option"
                 aria-selected={i === cursor}
                 onPointerMove={() => setCursor(i)}
                 onClick={() => run(item)}
-                className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm ${i === cursor ? 'bg-hover' : ''}`}
+                className={`flex w-full items-center gap-3 cursor-pointer rounded-md px-2.5 py-2 text-left text-sm ${i === cursor ? 'bg-active' : ''}`}
               >
-                <span className="text-ink-3">{item.icon}</span>
+                <span className={i === cursor ? 'text-accent' : 'text-ink-3'}>{item.icon}</span>
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.hint && <span className="shrink-0 text-xs tabular-nums text-ink-3">{item.hint}</span>}
-              </button>
+                {item.hint && <span className="max-w-[40%] shrink-0 truncate text-xs tabular-nums text-ink-3">{item.hint}</span>}
+              </div>
             </React.Fragment>
           ))}
+        </div>
+        <div aria-hidden className="flex items-center gap-4 border-t border-line px-4 py-2 text-xs text-ink-3">
+          <span className="flex items-center gap-1.5">
+            <Kbd>↑</Kbd>
+            <Kbd>↓</Kbd>
+            {t('palette.move')}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Kbd>↵</Kbd>
+            {t('palette.run')}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Kbd>Esc</Kbd>
+            {t('app.close')}
+          </span>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Check, Loader2 } from 'lucide-react';
+import { Bell, BookOpen, Check, CircleAlert, CircleCheck, CircleSlash } from 'lucide-react';
 import { api } from '../../services/api';
 import type {
   DiscoverAssessment,
@@ -10,22 +10,10 @@ import type {
 } from '../../types/folia';
 import { Button } from '../common/ui';
 
-const COVERAGE_STYLE: Record<DiscoverCoverage, { border: string; pill: string; key: string }> = {
-  high: {
-    border: 'border-ok/70',
-    pill: 'bg-ok/12 text-ok',
-    key: 'discover.coverageHigh',
-  },
-  partial: {
-    border: 'border-warn/70',
-    pill: 'bg-warn/12 text-warn',
-    key: 'discover.coveragePartial',
-  },
-  none: {
-    border: 'border-ink-3/60',
-    pill: 'bg-hover text-ink-2',
-    key: 'discover.coverageNone',
-  },
+const COVERAGE_STYLE: Record<DiscoverCoverage, { icon: React.ReactNode; tone: string; key: string }> = {
+  high: { icon: <CircleCheck className="size-4" />, tone: 'text-ok', key: 'discover.coverageHigh' },
+  partial: { icon: <CircleAlert className="size-4" />, tone: 'text-warn', key: 'discover.coveragePartial' },
+  none: { icon: <CircleSlash className="size-4" />, tone: 'text-ink-2', key: 'discover.coverageNone' },
 };
 
 interface DiscoverAssessmentPanelProps {
@@ -78,13 +66,14 @@ export const DiscoverAssessmentPanel: React.FC<DiscoverAssessmentPanelProps> = (
   return (
     <section
       aria-label={t('discover.assessmentTitle')}
-      className={`fade-up mt-4 border-l-2 py-0.5 pl-4 ${style.border}`}
+      className="fade-up mt-5 rounded-lg bg-rail px-4 py-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-medium ${style.pill}`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <h2 className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${style.tone}`}>
+            {style.icon}
             {t(style.key)}
-          </span>
+          </h2>
           {(assessment.direct_count > 0 || assessment.adjacent_count > 0) && (
             <span className="tabular-nums text-ink-3">
               {t('discover.coverageCounts', {
@@ -95,30 +84,24 @@ export const DiscoverAssessmentPanel: React.FC<DiscoverAssessmentPanelProps> = (
           )}
         </div>
         {projectId && (
-          <button
-            type="button"
-            disabled={watching || isWatched}
+          <Button
+            size="sm"
+            busy={watching}
+            disabled={isWatched}
+            icon={isWatched ? <Check className="size-3.5 text-ok" /> : <Bell className="size-3.5" />}
             onClick={() => void handleWatch()}
-            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink disabled:opacity-70"
           >
-            {watching ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : isWatched ? (
-              <Check className="size-3 text-ok" />
-            ) : (
-              <Bell className="size-3" />
-            )}
-            <span>{isWatched ? t('discover.watchingTopic') : t('discover.watchTopic')}</span>
-          </button>
+            {isWatched ? t('discover.watchingTopic') : t('discover.watchTopic')}
+          </Button>
         )}
       </div>
 
-      <p className="mt-2 max-w-[78ch] text-[13.5px] leading-relaxed text-ink">
+      <p className="mt-2 max-w-[78ch] text-sm leading-relaxed text-ink">
         {assessment.summary}
       </p>
 
       {assessment.gap_note && (
-        <p className="mt-1.5 max-w-[78ch] text-[12.5px] leading-relaxed text-ink-3">
+        <p className="mt-1.5 max-w-[78ch] text-[13px] leading-relaxed text-ink-2">
           {assessment.gap_note}
         </p>
       )}
@@ -131,7 +114,7 @@ export const DiscoverAssessmentPanel: React.FC<DiscoverAssessmentPanelProps> = (
               key={fq}
               type="button"
               onClick={() => onFollowUpQuery(fq)}
-              className="inline-flex min-h-[26px] items-center rounded-full bg-hover px-2.5 py-1 text-ink-2 transition-colors hover:bg-active hover:text-ink"
+              className="inline-flex min-h-[26px] items-center rounded-md border border-line-strong bg-elevated px-2 py-1 text-left text-ink-2 transition-colors hover:border-line-control hover:text-ink"
             >
               {fq}
             </button>
@@ -154,12 +137,12 @@ export const LocalMatchesStrip: React.FC<LocalMatchesStripProps> = ({ matches, o
   return (
     <section
       aria-label={t('discover.localMatchesTitle', { count: matches.length })}
-      className="fade-up mt-4 border-b border-line pb-3.5"
+      className="fade-up mt-5 border-b border-line pb-3.5"
     >
-      <div className="flex items-center gap-1.5 text-xs font-medium text-ok">
-        <BookOpen className="size-3.5" />
-        <span>{t('discover.localMatchesTitle', { count: matches.length })}</span>
-      </div>
+      <h2 className="flex items-center gap-1.5 text-[13px] font-semibold">
+        <BookOpen className="size-3.5 text-ink-3" />
+        {t('discover.localMatchesTitle', { count: matches.length })}
+      </h2>
       <div className="mt-2 divide-y divide-line">
         {matches.map((match) => (
           <div
@@ -174,7 +157,7 @@ export const LocalMatchesStrip: React.FC<LocalMatchesStripProps> = ({ matches, o
                   <span className="text-xs text-ink-3">
                     {[match.project_name, match.page_number > 0 ? t('reader.pageN', { page: match.page_number }) : '']
                       .filter(Boolean)
-                      .join(' · ')}
+                      .join(', ')}
                   </span>
                 )}
               </div>
@@ -186,7 +169,9 @@ export const LocalMatchesStrip: React.FC<LocalMatchesStripProps> = ({ matches, o
             </div>
             <Button
               variant="link"
-              className="min-h-[26px] shrink-0 px-1 py-0 text-xs"
+              size="sm"
+              className="min-h-[26px]"
+              aria-label={`${t('discover.open')}: ${match.title}`}
               onClick={() => onOpenPaper(match.paper_id, match.page_number || 1)}
             >
               {t('discover.open')}

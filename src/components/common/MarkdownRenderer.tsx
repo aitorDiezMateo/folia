@@ -91,7 +91,14 @@ const Pre: React.FC<React.ComponentProps<'pre'> & ExtraProps> = ({ node, childre
   const kind = (Array.isArray(classes) ? classes : [])
     .map((name) => VISUAL_FENCE.exec(String(name).toLowerCase())?.[1])
     .find(Boolean) as MarkdownVisualKind | undefined;
-  if (!kind || code?.type !== 'element') return <pre {...rest}>{children}</pre>;
+  if (!kind || code?.type !== 'element') {
+    // Long lines scroll sideways, so the keyboard has to be able to reach the block.
+    return (
+      <pre tabIndex={0} {...rest}>
+        {children}
+      </pre>
+    );
+  }
 
   const first = code.children[0];
   const raw = first?.type === 'text' ? first.value : '';
@@ -111,7 +118,7 @@ const Pre: React.FC<React.ComponentProps<'pre'> & ExtraProps> = ({ node, childre
 };
 
 const Table: React.FC<React.ComponentProps<'table'>> = ({ children }) => (
-  <div className="table-scroll my-3 w-full max-w-full overflow-x-auto">
+  <div tabIndex={0} className="table-scroll my-3 w-full max-w-full overflow-x-auto">
     <table>{children}</table>
   </div>
 );

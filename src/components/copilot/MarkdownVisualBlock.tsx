@@ -133,7 +133,7 @@ function animationDocument(html: string, isDark: boolean): string {
   const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">
 <style>
 :root{color-scheme:${isDark ? 'dark' : 'light'};${vars}}
-html,body{margin:0;background:var(--bg-canvas);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+html,body{margin:0;background:var(--bg-canvas);color:var(--ink);font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif}
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:1ms!important;animation-iteration-count:1!important}}
 </style>`;
 
@@ -143,8 +143,8 @@ html,body{margin:0;background:var(--bg-canvas);color:var(--ink);font:14px/1.5 In
   if (/<body[\s>]/i.test(html)) return `<!doctype html><html><head>${head}</head>${html.replace(/^\s*<!doctype[^>]*>/i, '')}</html>`;
   return `<!doctype html><html><head>${head}
 <style>
-body{box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px}
-body>svg{display:block;width:100%;height:auto;max-height:calc(100vh - 24px)}
+body{box-sizing:border-box;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px}
+body>svg{display:block;width:100%;height:auto;max-height:calc(100dvh - 24px)}
 </style></head><body>${html}</body></html>`;
 }
 

@@ -35,7 +35,7 @@ export const PinnedArtifact: React.FC<{
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {content.artifact_id && (
-            <Button variant="link" className="h-7 text-xs" onClick={() => openStudioArtifact(content.artifact_id)}>
+            <Button variant="link" size="sm" onClick={() => openStudioArtifact(content.artifact_id)}>
               {t('visual.openInStudio')} <ArrowUpRight className="size-3.5" />
             </Button>
           )}

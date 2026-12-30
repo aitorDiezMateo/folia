@@ -9,11 +9,14 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -b",
     "tauri": "tauri",
     "backend": "uv run --project backend uvicorn backend.main:app --reload --port 8765"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^6.0.1",
+    "@fontsource-variable/geist-mono": "^6.0.1",
+    "@fontsource-variable/newsreader": "^6.0.2",
     "@xyflow/react": "^12.6.0",
     "clsx": "^2.1.1",
     "elkjs": "^0.10.0",

@@ -5,10 +5,11 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { api } from '../../services/api';
 import { isMetadataOnly } from '../../services/paper';
+import { scrollMotion } from '../../services/platform';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { Highlight, NormalizedRect, NotationEntry, Paper, PaperReference } from '../../types/folia';
 import { AttachPdfButton } from '../common/AttachPdfButton';
-import { Button, ConfirmDelete, IconButton, Spinner } from '../common/ui';
+import { Button, ConfirmDelete, ErrorNotice, IconButton, SkeletonLines } from '../common/ui';
 import { CitationCard, type CitationLookup } from './CitationCard';
 import { PdfPage, type PageClick, type SkimMark } from './PdfPage';
 import { captureSelection, type SelectedPage } from './pdfText';
@@ -55,6 +56,28 @@ interface PdfViewerProps {
 }
 
 const NO_HIGHLIGHTS: Highlight[] = [];
+
+/** The four highlighter inks. The target is larger than the dot. */
+const HighlightInks: React.FC<{ current?: string; onPick: (hex: string) => void }> = ({ current, onPick }) => {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center">
+      {HIGHLIGHT_COLORS.map((c) => (
+        <button
+          key={c.hex}
+          type="button"
+          aria-label={t(`reader.colors.${c.id}`)}
+          aria-pressed={current === undefined ? undefined : current === c.hex}
+          data-tip={t(`reader.colors.${c.id}`)}
+          onClick={() => onPick(c.hex)}
+          className={`press flex size-6 items-center justify-center rounded-md hover:bg-hover ${current === c.hex ? 'bg-active' : ''}`}
+        >
+          <span className="size-3.5 rounded-full" style={{ backgroundColor: c.hex }} />
+        </button>
+      ))}
+    </div>
+  );
+};
 
 export const PdfViewer: React.FC<PdfViewerProps> = ({
   paper,
@@ -173,7 +196,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
       const top = topOf(el) - 16;
       travelRef.current = { page, until: performance.now() + (smooth ? 1200 : 250) };
       placeRef.current = { page, fraction: 0 };
-      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const calm = scrollMotion() === 'auto';
       if (!smooth || calm) {
         scroller.scrollTo({ top });
         return;
@@ -519,20 +542,28 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
           travelRef.current = null;
         }}
         tabIndex={0}
+        role="region"
         aria-label={t('reader.pdf')}
-        className="min-h-0 flex-1 overflow-auto [overflow-anchor:none] focus-visible:outline-none"
+        aria-busy={!doc && !failed}
+        className="min-h-0 flex-1 overflow-auto [overflow-anchor:none] focus-visible:-outline-offset-2"
       >
         {failed ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-ink-2">
-            <p>{t('reader.pdfFailed')}</p>
-            <div className="flex items-center gap-4">
-              <Button onClick={() => setAttempt((n) => n + 1)}>{t('app.retry')}</Button>
+          <div className="mx-auto max-w-lg px-5 pt-10">
+            <ErrorNotice title={t('reader.pdfFailed')} />
+            <div className="mt-3 flex items-center gap-2">
+              <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                {t('app.retry')}
+              </Button>
               <AttachPdfButton paperId={paper.id} />
             </div>
           </div>
         ) : !doc ? (
-          <div className="flex h-full items-center justify-center">
-            <Spinner className="size-5" />
+          <div className="px-4 pt-4" aria-hidden>
+            <div className="mx-auto aspect-[1/1.41] w-full max-w-3xl bg-elevated px-[11%] pt-[12%] [box-shadow:var(--shadow-page)]">
+              <div className="skeleton mx-auto h-5 w-3/4" />
+              <div className="skeleton mx-auto mt-4 h-3 w-2/5" />
+              <SkeletonLines lines={12} className="mt-12" />
+            </div>
           </div>
         ) : (
           <div ref={contentRef} className="relative flex w-max min-w-full flex-col gap-5 px-4 pb-24 pt-4">
@@ -562,61 +593,54 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             })}
 
             {overlay?.kind === 'selection' && (
-              <div data-overlay className="absolute z-20" style={place(overlay.anchor, 500, 44)}>
+              <div data-overlay className="absolute z-panel" style={place(overlay.anchor, 500, 44)}>
                 <div
                   role="toolbar"
                   aria-label={t('reader.selectionTools')}
                   onMouseDown={(e) => e.preventDefault()}
-                  className="fade-up mx-auto flex w-fit max-w-full items-center rounded-lg border border-line bg-elevated p-1 shadow-float"
+                  className="fade-up mx-auto flex w-fit max-w-full items-center rounded-lg bg-elevated p-1 shadow-float"
                 >
-                  <div className="flex items-center gap-1.5 px-1.5">
-                    {HIGHLIGHT_COLORS.map((c) => (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        aria-label={t(`reader.colors.${c.id}`)}
-                        title={t('reader.highlight')}
-                        onClick={() => void saveHighlight(c.hex)}
-                        className="size-4 rounded-full transition-transform hover:scale-120"
-                        style={{ backgroundColor: c.hex }}
-                      />
-                    ))}
-                  </div>
+                  <HighlightInks onPick={(hex) => void saveHighlight(hex)} />
                   <span className="mx-1 h-4 w-px bg-line-strong" />
                   <Button
-                    className="h-7 px-2 text-xs text-ink"
+                    size="sm"
+                    className="text-ink"
                     icon={<Sparkles className="size-3.5 text-accent" />}
                     onClick={() => askAbout('ask')}
                   >
                     {t('reader.askSelection')}
                   </Button>
                   <Button
-                    className="h-7 px-2 text-xs"
+                    size="sm"
                     title={t('reader.breakdownEq')}
+                    aria-label={paneWidth > 520 ? undefined : t('reader.breakdownEq')}
                     icon={<Sigma className="size-3.5" />}
                     onClick={() => askAbout('equation')}
                   >
                     {paneWidth > 520 && t('reader.equation')}
                   </Button>
                   <Button
-                    className="h-7 px-2 text-xs"
+                    size="sm"
                     title={t('reader.translateTable')}
+                    aria-label={paneWidth > 520 ? undefined : t('reader.translateTable')}
                     icon={<Table2 className="size-3.5" />}
                     onClick={() => askAbout('table')}
                   >
                     {paneWidth > 520 && t('reader.tableFig')}
                   </Button>
                   <Button
-                    className="h-7 px-2 text-xs"
+                    size="sm"
                     title={t('reader.citationLookup')}
+                    aria-label={paneWidth > 520 ? undefined : t('reader.citationLookup')}
                     icon={<BookMarked className="size-3.5" />}
                     onClick={citeSelection}
                   >
                     {paneWidth > 520 && t('reader.citeRef')}
                   </Button>
                   <Button
-                    className="h-7 px-2 text-xs"
+                    size="sm"
                     title={t('studio.sendToStudio')}
+                    aria-label={paneWidth > 520 ? undefined : t('studio.sendToStudio')}
                     icon={<FlaskConical className="size-3.5" />}
                     onClick={sendToStudio}
                   >
@@ -627,16 +651,16 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             )}
 
             {overlay?.kind === 'citation' && (
-              <div data-overlay className="absolute z-20" style={place(overlay.anchor, 380, 240)}>
-                <div className="fade-up rounded-lg border border-line bg-elevated shadow-float">
+              <div data-overlay className="absolute z-panel" style={place(overlay.anchor, 380, 240)}>
+                <div className="fade-up rounded-lg bg-elevated shadow-float">
                   <CitationCard paperId={paper.id} lookup={overlay.lookup} onClose={() => setOverlay(null)} />
                 </div>
               </div>
             )}
 
             {overlay?.kind === 'highlight' && openHighlight && (
-              <div data-overlay className="absolute z-20" style={place(overlay.anchor, 288, 120)}>
-                <div className="fade-up rounded-lg border border-line bg-elevated p-2.5 shadow-float">
+              <div data-overlay className="absolute z-panel" style={place(overlay.anchor, 288, 120)}>
+                <div className="fade-up rounded-lg bg-elevated p-2.5 shadow-float">
                   <textarea
                     key={openHighlight.id}
                     rows={2}
@@ -656,21 +680,11 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
                     }}
                     className="field-sizing-content block max-h-40 w-full resize-none bg-transparent px-1 text-[13px] leading-relaxed"
                   />
-                  <div className="mt-1.5 flex items-center gap-1.5 px-1">
-                    {HIGHLIGHT_COLORS.map((c) => (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        aria-label={t(`reader.colors.${c.id}`)}
-                        aria-pressed={openHighlight.color === c.hex}
-                        onClick={() => void patchHighlight(openHighlight.id, { color: c.hex })}
-                        className="size-3.5 rounded-full outline-offset-2"
-                        style={{
-                          backgroundColor: c.hex,
-                          outline: openHighlight.color === c.hex ? `1.5px solid ${c.hex}` : 'none',
-                        }}
-                      />
-                    ))}
+                  <div className="mt-1.5 flex items-center gap-1">
+                    <HighlightInks
+                      current={openHighlight.color}
+                      onPick={(color) => void patchHighlight(openHighlight.id, { color })}
+                    />
                     <IconButton
                       label={t('reader.askSelection')}
                       className="ml-auto"
@@ -692,8 +706,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             )}
 
             {term && !overlay && (
-              <div className="pointer-events-none absolute z-20" style={place(term.anchor, 270, 90)}>
-                <div className="fade-up mx-auto w-fit rounded-lg border border-line bg-elevated px-3 py-2 text-[13px] leading-snug shadow-float">
+              <div className="pointer-events-none absolute z-panel" style={place(term.anchor, 270, 90)}>
+                <div className="fade-up mx-auto w-fit rounded-lg bg-elevated px-3 py-2 text-[13px] leading-snug shadow-float">
                   <span className="font-mono font-medium text-accent">{term.entry.symbol}</span>
                   <span className="ml-2 font-medium">{term.entry.name}</span>
                   <p className="mt-0.5 text-ink-2">{term.entry.definition}</p>
@@ -705,19 +719,18 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
       </div>
 
       {cropMode && (
-        <div className="fade-up pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
-          <span className="rounded-full bg-ink px-3.5 py-1.5 text-center text-xs text-canvas">
+        <div className="fade-up pointer-events-none absolute inset-x-0 top-3 z-panel flex justify-center px-4">
+          <span className="rounded-md bg-ink px-3 py-1.5 text-center text-xs text-canvas">
             {t('reader.cropHint')}
           </span>
         </div>
       )}
 
       {doc && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
-          <div className="pointer-events-auto flex select-none items-center rounded-full border group-has-[.textLayer.selecting]/pdf:pointer-events-none border-line bg-elevated/85 px-1.5 py-1 text-xs tabular-nums shadow-float backdrop-blur-md">
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-panel flex justify-center px-4">
+          <div className="pointer-events-auto flex select-none items-center rounded-lg bg-elevated/90 p-1 group-has-[.textLayer.selecting]/pdf:pointer-events-none text-xs tabular-nums shadow-float backdrop-blur-md">
             <IconButton
               label={t('reader.prevPage')}
-              className="rounded-full"
               disabled={activePdfPage <= 1}
               onClick={() => jumpToPdfPage(activePdfPage - 1)}
             >
@@ -737,11 +750,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
                 onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                 className="w-6 rounded bg-transparent text-right font-medium text-ink focus:bg-hover"
               />
-              <span className="px-1">/ {numPages}</span>
+              <span className="whitespace-nowrap px-1">/ {numPages}</span>
             </label>
             <IconButton
               label={t('reader.nextPage')}
-              className="rounded-full"
               disabled={activePdfPage >= numPages}
               onClick={() => jumpToPdfPage(activePdfPage + 1)}
             >
@@ -750,7 +762,6 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             <span className="mx-1 h-4 w-px bg-line-strong" />
             <IconButton
               label={t('reader.zoomOut')}
-              className="rounded-full"
               disabled={scale <= MIN_ZOOM}
               onClick={() => changeZoom(1 / 1.15)}
             >
@@ -758,15 +769,14 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             </IconButton>
             <button
               type="button"
-              title={zoom === null ? t('reader.actualSize') : t('reader.fitWidth')}
+              data-tip={zoom === null ? t('reader.actualSize') : t('reader.fitWidth')}
               onClick={() => setZoom(zoom === null ? 1 : null)}
-              className="h-7 min-w-10 rounded-full px-1 text-ink-2 hover:bg-hover hover:text-ink"
+              className="press h-7 min-w-10 rounded-md px-1 text-ink-2 hover:bg-hover hover:text-ink"
             >
               {zoom === null ? t('reader.fit') : `${Math.round(scale * 100)}%`}
             </button>
             <IconButton
               label={t('reader.zoomIn')}
-              className="rounded-full"
               disabled={scale >= MAX_ZOOM}
               onClick={() => changeZoom(1.15)}
             >
@@ -777,9 +787,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
               type="button"
               aria-pressed={cropMode}
               aria-label={t('reader.cropArea')}
-              title={t('reader.cropHint')}
+              data-tip={t('reader.cropHint')}
               onClick={() => setCropMode((v) => !v)}
-              className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 font-medium ${
+              className={`press flex h-7 items-center gap-1.5 rounded-md px-2.5 font-medium ${
                 cropMode ? 'bg-accent-solid text-white' : 'text-ink-2 hover:bg-hover hover:text-ink'
               }`}
             >

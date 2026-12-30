@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronRight, Compass, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { api, isMissingEndpoint, shareInflight } from '../../services/api';
 import { findInLibrary, isBackMatter, isLocalOutput, isMetadataOnly, isSubstantive } from '../../services/paper';
+import { scrollMotion } from '../../services/platform';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type {
   LanguageCode,
@@ -72,7 +73,7 @@ function blockMarkdown(blk: LivingBlock): string {
   if (blk.block_type === 'table_figure') return (c.bullets || []).map((b: string) => `- ${b}`).join('\n');
   if (blk.block_type === 'equation_breakdown') {
     const latex = String(c.latex || '').replace(/^\s*\$+|\$+\s*$/g, '');
-    const terms = (c.terms || []).map((tm: any) => `- $${String(tm.symbol).replace(/\$/g, '')}$ — ${tm.meaning}`);
+    const terms = (c.terms || []).map((tm: any) => `- $${String(tm.symbol).replace(/\$/g, '')}$: ${tm.meaning}`);
     return [
       latex && `$$\n${latex}\n$$`,
       c.intuitive_summary,
@@ -121,16 +122,16 @@ const EmbeddedBlock: React.FC<{
   const isAgentPending = Boolean(block.created_by?.startsWith('agent:') && block.review_status === 'pending');
 
   return (
-    <aside className={`group relative my-8 border-l-2 pl-5 ${isNote ? 'border-emerald-500' : 'border-accent'}`}>
+    <aside className="group relative my-8 rounded-lg bg-rail px-5 py-4">
       <div className="mb-1.5 flex min-h-7 items-start justify-between gap-3 font-sans">
         <div className="min-w-0">
           <p className="pt-1 text-sm font-semibold leading-snug">{title || t(`reader.blockTypes.${block.block_type}`)}</p>
           {isAgentPending && (
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-3">
               <span className="font-mono text-accent">{t('agents.addedBy', { actor: block.created_by })}</span>
-              <button
-                type="button"
-                className="text-ok hover:underline"
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={() =>
                   void guard(async () => {
                     await api.reviewAgentContribution('living_block', block.id, 'accept');
@@ -139,10 +140,10 @@ const EmbeddedBlock: React.FC<{
                 }
               >
                 {t('agents.accept')}
-              </button>
-              <button
-                type="button"
-                className="text-bad hover:underline"
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
                 onClick={() =>
                   void guard(async () => {
                     await api.reviewAgentContribution('living_block', block.id, 'reject');
@@ -151,12 +152,12 @@ const EmbeddedBlock: React.FC<{
                 }
               >
                 {t('agents.discard')}
-              </button>
+              </Button>
             </div>
           )}
         </div>
         {draft === null && (
-          <div className="flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <div className="reveal flex shrink-0">
             {editable && (
               <IconButton label={t('reader.edit')} onClick={() => setDraft(blockMarkdown(block))}>
                 <Pencil className="size-3.5" />
@@ -213,10 +214,10 @@ const NoteEditor: React.FC<{
         className="field-sizing-content block w-full resize-none bg-transparent text-[15px] leading-relaxed"
       />
       <div className="mt-2 flex gap-1.5">
-        <Button variant="primary" className="h-7" disabled={!value.trim()} onClick={onSave}>
+        <Button variant="primary" size="sm" disabled={!value.trim()} onClick={onSave}>
           {t('reader.save')}
         </Button>
-        <Button className="h-7" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           {t('library.cancel')}
         </Button>
       </div>
@@ -261,7 +262,7 @@ const RelatedPapers: React.FC<{ entries: unknown; paperId: string }> = ({ entrie
               {i > 0 && '; '}
               <button
                 type="button"
-                title={t('reader.openInTab')}
+                data-tip={t('reader.openInTab')}
                 onClick={() => openPaperTab(p.id)}
                 className="text-left text-accent hover:underline"
               >
@@ -301,9 +302,9 @@ const PrerequisiteBody: React.FC<{
       {dive?.status === 'error' ? (
         <p className="mt-3 font-sans text-[13px] text-ink-2">
           {t('reader.prerequisiteFailed')}{' '}
-          <button type="button" className="text-accent hover:underline" onClick={onRetry}>
+          <Button variant="link" onClick={onRetry}>
             {t('reader.prerequisiteRetry')}
-          </button>
+          </Button>
         </p>
       ) : (
         <div role="status" className="mt-4">
@@ -623,10 +624,17 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
 
   useEffect(() => {
     if (!showRefs || targetRef === null) return;
-    document.getElementById(`living-ref-${targetRef}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById(`living-ref-${targetRef}`)?.scrollIntoView({ behavior: scrollMotion(), block: 'center' });
   }, [showRefs, targetRef]);
 
+  // Measures once per frame, however many scroll events arrive.
+  const trackFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(trackFrame.current), []);
   const trackSection = () => {
+    if (!trackFrame.current) trackFrame.current = requestAnimationFrame(findSection);
+  };
+  const findSection = () => {
+    trackFrame.current = 0;
     const root = scrollRef.current;
     if (!root) return;
     const edge = root.getBoundingClientRect().top + 140;
@@ -675,51 +683,43 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
     const level: Level = levels[sec.section_key] || (density === 'scan' ? 'scan' : 'guided');
     const c = block?.content;
     const bullets: string[] = c?.level1_bullets || [];
-    const pages = sec.page_end > sec.page_start ? `${sec.page_start}–${sec.page_end}` : `${sec.page_start}`;
+    const pages = sec.page_end > sec.page_start ? `${sec.page_start}-${sec.page_end}` : `${sec.page_start}`;
 
     return (
       <section
         key={sec.id}
         id={`living-${sec.section_key}`}
         data-section={sec.section_key}
-        className="group/sec scroll-mt-6 pt-11"
+        data-reveal
+        className="scroll-mt-6 pt-11"
       >
         <div className="mb-3 flex items-baseline justify-between gap-4">
           <h2 className={`text-balance font-semibold leading-snug tracking-[-0.01em] ${sec.level > 1 ? 'text-[1.15rem]' : 'text-[1.4rem]'}`}>
             {c?.title || sec.title}
           </h2>
-          <div className="flex shrink-0 items-center gap-3 font-sans text-xs text-ink-3">
+          <div className="flex shrink-0 items-center gap-1 self-start pt-0.5 font-sans text-xs text-ink-3">
             {block && (
-              <span className="flex items-center gap-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover/sec:opacity-100">
-                <button
-                  type="button"
-                  aria-label={t('reader.regenerate')}
-                  title={t('reader.regenerate')}
+              <span className="reveal flex items-center gap-1">
+                <IconButton
+                  label={t('reader.regenerate')}
                   disabled={isBusy}
                   onClick={() => void prepare([sec.section_key], true)}
-                  className="hover:text-ink"
                 >
-                  <RefreshCw className={`size-3 ${isBusy ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
+                  <RefreshCw className={`size-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                </IconButton>
+                <Button
+                  size="sm"
                   onClick={() =>
                     setLevels((p) => ({ ...p, [sec.section_key]: level === 'scan' ? 'guided' : 'scan' }))
                   }
-                  className="hover:text-ink"
                 >
                   {level === 'scan' ? t('reader.readFull') : t('reader.showBullets')}
-                </button>
+                </Button>
               </span>
             )}
-            <button
-              type="button"
-              title={t('reader.jumpToPdf')}
-              onClick={() => onJumpToPage(sec.page_start)}
-              className="tabular-nums hover:text-accent"
-            >
+            <Button size="sm" className="-mr-2 tabular-nums" title={t('reader.jumpToPdf')} onClick={() => onJumpToPage(sec.page_start)}>
               p. {pages}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -771,7 +771,7 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2 @sm:gap-2 @sm:px-3">
         <Segmented<LanguageCode>
           label={t('reader.readingLanguage')}
           value={lang}
@@ -785,7 +785,7 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
           <button
             type="button"
             aria-pressed={preserveEnglish}
-            title={t('reader.preserveEnglishHint')}
+            data-tip={t('reader.preserveEnglishHint')}
             onClick={() => setPreserveEnglish((v) => !v)}
             className={`hidden h-7 items-center rounded-md px-2 text-xs @lg:inline-flex ${
               preserveEnglish ? 'font-medium text-accent' : 'text-ink-3 hover:text-ink'
@@ -795,7 +795,7 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
           </button>
         )}
         <Segmented<Density>
-          className="mx-auto"
+          className="mx-auto [&>button]:px-1.5 @sm:[&>button]:px-2.5"
           label={t('reader.density')}
           value={density}
           onChange={chooseDensity}
@@ -813,14 +813,14 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
         </IconButton>
       </div>
 
-      <div ref={scrollRef} onScroll={trackSection} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={trackSection} tabIndex={0} role="region" aria-label={t('reader.living')} className="min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2">
         <article
           lang={lang}
           className={`mx-auto max-w-[calc(68ch+5rem)] px-6 pb-32 pt-10 @lg:px-10 ${
             font === 'serif' ? 'font-serif-read text-[1.0625rem]' : 'font-sans'
           }`}
         >
-          <header>
+          <div>
             <h1 className="text-balance text-[1.7rem] font-semibold leading-[1.18] tracking-[-0.018em] @xl:text-[2.1rem]">
               {paper.title}
             </h1>
@@ -839,7 +839,7 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
                   relation: 'citations',
                 })
               }
-              className="mt-2 inline-flex items-center gap-1.5 font-sans text-xs text-ink-3 transition-colors hover:text-accent"
+              className="mt-2 inline-flex min-h-6 items-center gap-1.5 font-sans text-xs text-ink-2 hover:text-accent"
             >
               <Compass className="size-3.5" />
               {t('discover.citationsAndRelated')}
@@ -847,15 +847,15 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
             {withoutAi && !stub && (
               <p className="mt-4 font-sans text-[13px] leading-relaxed text-ink-2">
                 {t('reader.withoutAi')}{' '}
-                <button type="button" className="text-accent hover:underline" onClick={() => setSettingsOpen(true)}>
+                <Button variant="link" onClick={() => setSettingsOpen(true)}>
                   {t('reader.checkProviders')}
-                </button>
+                </Button>
               </p>
             )}
-          </header>
+          </div>
 
           {noteDraft !== null && (
-            <div className="my-8 border-l-2 border-emerald-500 pl-5">
+            <div className="fade-up my-8 rounded-lg bg-rail px-5 py-4">
               <NoteEditor
                 value={noteDraft}
                 onChange={setNoteDraft}
@@ -882,19 +882,19 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
           ) : (
             <>
               {/* Brief */}
-              <section className="group/brief mt-10" aria-busy={preBusy}>
+              <section data-reveal className="mt-10" aria-busy={preBusy}>
                 <div className="mb-4 flex items-baseline justify-between font-sans">
                   <h2 className="text-sm font-semibold">{t('reader.brief')}</h2>
                   {pre && (
-                    <button
-                      type="button"
-                      disabled={preBusy}
+                    <Button
+                      size="sm"
+                      className={`-mr-2 ${preBusy ? '' : 'reveal'}`}
+                      busy={preBusy}
+                      icon={<RefreshCw className="size-3.5" />}
                       onClick={() => void loadBrief(true)}
-                      className="inline-flex items-center gap-1.5 text-xs text-ink-3 opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 disabled:opacity-100 group-hover/brief:opacity-100"
                     >
-                      <RefreshCw className={`size-3 ${preBusy ? 'animate-spin' : ''}`} />
                       {t('reader.regenerate')}
-                    </button>
+                    </Button>
                   )}
                 </div>
 
@@ -903,7 +903,7 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
                     <div className="grid items-start gap-x-8 gap-y-6 @lg:grid-cols-2">
                       {BRIEF_FIELDS.map(([field, label]) =>
                         pre.plain_language_brief?.[field] ? (
-                          <div key={field} className="border-l border-accent/45 pl-4">
+                          <div key={field}>
                             <h3 className="mb-1 font-sans text-xs font-medium text-accent">{t(label)}</h3>
                             <MarkdownRenderer
                               content={pre.plain_language_brief[field]}
@@ -981,9 +981,9 @@ export const LivingPaperView: React.FC<LivingPaperViewProps> = ({
                 ) : preFailed ? (
                   <p className="font-sans text-sm text-ink-2">
                     {t('reader.briefFailed')}{' '}
-                    <button type="button" className="text-accent hover:underline" onClick={() => void loadBrief()}>
+                    <Button variant="link" onClick={() => void loadBrief()}>
                       {t('app.retry')}
-                    </button>
+                    </Button>
                   </p>
                 ) : (
                   <div className="grid gap-x-8 gap-y-8 @lg:grid-cols-2">

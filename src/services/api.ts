@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { isDesktopApp } from './platform';
 import type {
   AgentAuditEntry,
   AgentEvent,
@@ -82,8 +84,30 @@ async function toApiError(resp: Response): Promise<ApiError> {
   return new ApiError(message.slice(0, 240) || `HTTP ${resp.status}`, resp.status);
 }
 
+/**
+ * The desktop window opens several seconds before its bundled service does. Until the service answers for the first
+ * time, a refused connection means "still starting" and nothing was received, so any request is safe to send again.
+ */
+const startupDeadline = isDesktopApp ? Date.now() + 60_000 : 0;
+let connected = false;
+
+/** The browser's own message for a lost connection is in English and says nothing useful, so it gets ours. */
+async function reach(path: string, init?: RequestInit): Promise<Response> {
+  for (;;) {
+    try {
+      const resp = await fetch(`${API_BASE}${path}`, init);
+      connected = true;
+      return resp;
+    } catch (err) {
+      if (!(err instanceof TypeError)) throw err;
+      if (connected || Date.now() >= startupDeadline) throw new ApiError(i18n.t('app.connectionLost'), 0);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${API_BASE}${path}`, {
+  const resp = await reach(path, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -171,7 +195,7 @@ export interface ChatStreamHandlers {
 
 /** Resolves after `done`; rejects on `error` events, truncated streams and aborts. */
 async function streamChat(body: ChatRequestBody, handlers: ChatStreamHandlers, signal?: AbortSignal): Promise<void> {
-  const resp = await fetch(`${API_BASE}/api/chat/stream`, {
+  const resp = await reach('/api/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(body),

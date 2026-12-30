@@ -7,7 +7,7 @@ import { currentVersion } from '../../services/studio';
 import { NEW_ARTIFACT, useFoliaStore } from '../../stores/useFoliaStore';
 import type { LanguageCode, ProjectArtifactKind } from '../../types/folia';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { Button, MenuItem, Modal, Popover, SkeletonLines } from '../common/ui';
+import { Button, Kbd, MenuItem, Modal, Popover, SkeletonLines } from '../common/ui';
 import { ArtifactBody } from '../copilot/ArtifactBody';
 import { ArtifactPills, ExportMenu, JobStatus, NewArtifactButton, VersionSwitcher } from '../copilot/ArtifactControls';
 import { RefineBar } from '../copilot/RefineBar';
@@ -51,14 +51,16 @@ const Composer: React.FC<{ initial: Request | null; onCreate: (request: Request)
             role="radio"
             aria-checked={kind === k}
             onClick={() => choose(k)}
-            className="group flex w-full items-baseline gap-3 border-b border-line py-3 text-left"
+            className="group flex w-full items-start gap-3 border-b border-line py-3 text-left"
           >
             <span
               aria-hidden
-              className={`size-2 shrink-0 self-center rounded-full ${kind === k ? 'bg-accent' : 'bg-line-strong'}`}
+              className={`mt-[3px] size-3.5 shrink-0 rounded-full transition-[border-width,border-color] ${
+                kind === k ? 'border-[4px] border-accent-solid' : 'border border-line-control'
+              }`}
             />
             <span className="min-w-0">
-              <span className={`text-sm font-medium ${kind === k ? 'text-accent' : 'group-hover:text-accent'}`}>
+              <span className={`text-sm font-medium ${kind === k ? '' : 'group-hover:text-accent'}`}>
                 {t(`multiStudio.presets.${k}.title`)}
               </span>
               <span className="mt-0.5 block text-[13px] leading-snug text-ink-2">
@@ -68,7 +70,11 @@ const Composer: React.FC<{ initial: Request | null; onCreate: (request: Request)
           </button>
         ))}
       </div>
+      <label htmlFor="multi-studio-request" className="mb-1.5 mt-5 block text-xs font-medium text-ink-2">
+        {t('studio.request')}
+      </label>
       <textarea
+        id="multi-studio-request"
         rows={3}
         maxLength={8000}
         value={prompt}
@@ -79,15 +85,14 @@ const Composer: React.FC<{ initial: Request | null; onCreate: (request: Request)
             submit();
           }
         }}
-        aria-label={t('studio.request')}
         placeholder={presetPrompt(kind)}
-        className="field-sizing-content mt-5 block max-h-60 min-h-20 w-full resize-none border-b border-line-strong bg-transparent pb-2 text-[15px] leading-relaxed focus:border-accent"
+        className="focus-ring field-sizing-content block max-h-60 min-h-20 w-full resize-none rounded-lg border border-line-control/70 bg-elevated px-3 py-2 text-[15px] leading-relaxed transition-[border-color,box-shadow]"
       />
       <div className="mt-5 flex items-center gap-3">
         <Button type="submit" variant="primary">
           {t('studio.createArtifact')}
         </Button>
-        <kbd className="font-sans text-xs text-ink-3">Ctrl ↵</kbd>
+        <Kbd>Ctrl ↵</Kbd>
       </div>
     </form>
   );
@@ -138,7 +143,7 @@ const Workspace: React.FC<{ projectId: string; groupId: string; lang: LanguageCo
         {switcher}
         <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-line-strong" />
         <div
-          role="tablist"
+          role="group"
           className="no-scrollbar flex min-w-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden pr-7 [mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]"
         >
           <ArtifactPills
@@ -202,7 +207,7 @@ const Workspace: React.FC<{ projectId: string; groupId: string; lang: LanguageCo
             >
               <ErrorBoundary
                 resetKey={data}
-                fallback={<p className="px-8 pt-16 text-center text-sm text-ink-2">{t('visual.failed')}</p>}
+                fallback={<p className="mx-auto max-w-3xl px-8 pt-10 text-sm text-ink-2">{t('visual.failed')}</p>}
               >
                 <ArtifactBody
                   kind={artifact.kind}
@@ -260,7 +265,7 @@ export const MultiPaperStudioModal: React.FC = () => {
         <button
           type="button"
           aria-expanded={open}
-          title={t('multiStudio.scope')}
+          data-tip={t('multiStudio.scope')}
           onClick={toggle}
           className="flex h-7 max-w-52 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-hover"
         >
@@ -302,7 +307,7 @@ export const MultiPaperStudioModal: React.FC = () => {
 
   return (
     <Modal
-      className="h-[min(860px,90vh)] max-h-none w-[min(1200px,94vw)] max-w-none"
+      className="h-[min(860px,90dvh)] max-h-none w-[min(1200px,94vw)] max-w-none"
       title={t('multiStudio.title')}
       subtitle={project.name}
       closeLabel={t('app.close')}

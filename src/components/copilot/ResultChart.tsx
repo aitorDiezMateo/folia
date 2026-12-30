@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Bar,
   BarChart,
@@ -45,7 +46,7 @@ const Plot: React.FC<{ chart: TableChartData; series: Series[]; titled: boolean 
       formatter={(value: unknown, name: unknown) => [formatValue(value), String(name)]}
       contentStyle={{
         background: 'var(--bg-elevated)',
-        border: '1px solid var(--line)',
+        border: 0,
         borderRadius: 8,
         boxShadow: 'var(--shadow-float)',
         fontSize: 13,
@@ -58,7 +59,7 @@ const Plot: React.FC<{ chart: TableChartData; series: Series[]; titled: boolean 
     <Legend
       verticalAlign="top"
       align="left"
-      iconType="circle"
+      iconType="square"
       iconSize={8}
       wrapperStyle={{ paddingBottom: 14 }}
       formatter={(name) => <span className="text-[13px] text-ink-2">{name}</span>}
@@ -137,6 +138,7 @@ const Plot: React.FC<{ chart: TableChartData; series: Series[]; titled: boolean 
 };
 
 export const ResultChart: React.FC<{ chart: TableChartData }> = ({ chart }) => {
+  const { t } = useTranslation();
   const series = useMemo<Series[]>(
     () => chart.series.slice(0, SERIES.length).map((s, i) => ({ ...s, fill: SERIES[i] })),
     [chart]
@@ -150,13 +152,15 @@ export const ResultChart: React.FC<{ chart: TableChartData }> = ({ chart }) => {
           <Plot key={panel[0].key} chart={chart} series={panel} titled={panels.length > 1 || series.length === 1} />
         ))}
       </div>
-      <div className="mt-8 overflow-x-auto">
+      <div role="region" aria-label={t('studio.chartData')} tabIndex={0} className="mt-8 overflow-x-auto">
         <table className="w-full border-collapse text-[13px] tabular-nums">
           <thead>
             <tr className="border-b border-line-strong">
-              <th className="py-2 pr-6 text-left font-medium" />
+              <th scope="col" className="py-2 pr-6 text-left font-medium">
+                <span className="sr-only">{t('studio.chartItem')}</span>
+              </th>
               {series.map((s) => (
-                <th key={s.key} className="py-2 pl-4 text-right font-medium">
+                <th key={s.key} scope="col" className="py-2 pl-4 text-right font-medium">
                   {s.label}
                 </th>
               ))}
@@ -165,7 +169,7 @@ export const ResultChart: React.FC<{ chart: TableChartData }> = ({ chart }) => {
           <tbody>
             {chart.data.map((row, i) => (
               <tr key={i} className="border-b border-line last:border-0">
-                <th className="py-2 pr-6 text-left font-normal">{String(row[chart.x_key] ?? '')}</th>
+                <th scope="row" className="py-2 pr-6 text-left font-normal">{String(row[chart.x_key] ?? '')}</th>
                 {series.map((s) => (
                   <td key={s.key} className="py-2 pl-4 text-right text-ink-2">
                     {formatValue(row[s.key])}

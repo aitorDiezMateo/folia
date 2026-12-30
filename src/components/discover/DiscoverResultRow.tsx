@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronDown, ChevronUp, ExternalLink, GitBranch, Loader2, Plus } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, FileCheck, FileLock, FileSearch, GitBranch, Plus } from 'lucide-react';
 import type {
   DiscoverCandidate,
   DiscoverGraphRelation,
@@ -26,10 +26,10 @@ const SOURCE_LABELS: Record<DiscoverSource, string> = {
   arxiv: 'arXiv',
 };
 
-const PDF_BADGE_STYLE: Record<DiscoverPdfStatus, string> = {
-  direct: 'bg-ok/12 text-ok',
-  unpaywall_possible: 'bg-accent-soft text-accent',
-  paywall: 'bg-hover text-ink-3',
+const PDF_ICON: Record<DiscoverPdfStatus, React.ReactNode> = {
+  direct: <FileCheck className="size-3.5 text-ok" />,
+  unpaywall_possible: <FileSearch className="size-3.5" />,
+  paywall: <FileLock className="size-3.5" />,
 };
 
 const REASON_KEY: Record<DiscoverReasonKind, string> = {
@@ -94,169 +94,123 @@ export const DiscoverResultRow: React.FC<DiscoverResultRowProps> = ({
   const hasAbstract = Boolean(candidate.abstract?.trim());
 
   const metaParts = [
-    candidate.year ? String(candidate.year) : '',
-    candidate.venue || '',
+    [candidate.venue, candidate.year].filter(Boolean).join(', '),
     formattedCitations || '',
+    candidate.sources.map((src) => SOURCE_LABELS[src] || src).join(', '),
   ].filter(Boolean);
 
+  const reason =
+    candidate.match_type === 'direct'
+      ? { label: t('discover.matchDirect'), tone: 'text-ok' }
+      : candidate.match_type === 'adjacent'
+        ? { label: t('discover.matchAdjacent'), tone: 'text-warn' }
+        : candidate.reason_kind && REASON_KEY[candidate.reason_kind]
+          ? { label: t(REASON_KEY[candidate.reason_kind]), tone: 'text-ink-2' }
+          : null;
+
   return (
-    <article className="-mx-4 border-b border-line px-4 py-5 transition-colors last:border-0 hover:bg-hover/60">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          {metaParts.length > 0 && <span className="tabular-nums">{metaParts.join(' · ')}</span>}
-          {candidate.sources.length > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              {metaParts.length > 0 && <span aria-hidden>·</span>}
-              {candidate.sources.map((src) => (
-                <span
-                  key={src}
-                  className="rounded bg-hover px-1.5 py-0.5 text-[11px] font-medium text-ink-2"
-                >
-                  {SOURCE_LABELS[src] || src}
-                </span>
-              ))}
-            </span>
+    <article className="-mx-4 border-b border-line px-4 py-5 transition-colors last:border-0 hover:bg-hover">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 className="min-w-0 text-[15.5px] font-semibold leading-snug">
+          {hasAbstract ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((v) => !v)}
+              className="inline-block min-h-[24px] text-left transition-colors hover:text-accent"
+            >
+              {candidate.title}
+            </button>
+          ) : (
+            candidate.title
           )}
-          {candidate.match_type === 'direct' && (
-            <span className="rounded bg-ok/12 px-1.5 py-0.5 text-[11px] font-medium text-ok">
-              {t('discover.matchDirect')}
-            </span>
-          )}
-          {candidate.match_type === 'adjacent' && (
-            <span className="rounded bg-warn/12 px-1.5 py-0.5 text-[11px] font-medium text-warn">
-              {t('discover.matchAdjacent')}
-            </span>
-          )}
-          {!candidate.match_type && candidate.reason_kind && REASON_KEY[candidate.reason_kind] && (
-            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
-              {t(REASON_KEY[candidate.reason_kind])}
-            </span>
-          )}
-        </div>
-        <span
-          title={pdfHint}
-          className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${PDF_BADGE_STYLE[candidate.pdf_status]}`}
-        >
-          {pdfLabel}
-        </span>
+        </h2>
+        {reason && <span className={`shrink-0 text-xs font-medium ${reason.tone}`}>{reason.label}</span>}
       </div>
 
-      <h3 className="mt-1.5 text-[15.5px] font-semibold leading-snug">
-        {hasAbstract ? (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-block min-h-[24px] text-left transition-colors hover:text-accent"
-          >
-            {candidate.title}
-          </button>
-        ) : (
-          <span>{candidate.title}</span>
-        )}
-      </h3>
-
       <p className="mt-1 text-[13px] leading-relaxed text-ink-2">{authors}</p>
+      {metaParts.length > 0 && (
+        <p className="mt-0.5 flex flex-wrap gap-x-4 text-[13px] tabular-nums leading-relaxed text-ink-3">
+          {metaParts.map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+        </p>
+      )}
 
       {summaryLine && (
-        <p
-          title={summaryLine}
-          className={`mt-2 max-w-[78ch] border-l-2 border-accent/40 pl-2.5 text-[13px] leading-relaxed text-ink-2 ${
-            expanded ? '' : 'line-clamp-2'
-          }`}
-        >
+        <p className={`mt-2 max-w-[78ch] text-sm leading-relaxed text-ink ${expanded ? '' : 'line-clamp-2'}`}>
           {summaryLine}
         </p>
       )}
 
       {expanded && hasAbstract && (
-        <p className="fade-up mt-3 max-w-[78ch] text-sm leading-relaxed text-ink-2">
-          {candidate.abstract.trim()}
-        </p>
+        <p className="fade-up mt-2.5 max-w-[78ch] text-sm leading-relaxed text-ink-2">{candidate.abstract.trim()}</p>
       )}
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+      <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1.5">
         {inLibrary ? (
-          <span className="inline-flex min-h-[28px] items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-ok">
+          <span className="mr-2 inline-flex h-7 items-center gap-3 text-xs">
+            <span className="inline-flex items-center gap-1 font-medium text-ok">
               <Check className="size-3.5" />
               {t('discover.inLibrary')}
             </span>
             {matchedPaperId && (
-              <>
-                <span aria-hidden className="text-xs text-ink-3">
-                  ·
-                </span>
-                <Button
-                  variant="link"
-                  className="-mx-1.5 min-h-[28px] px-1.5 py-0 text-xs"
-                  onClick={() => onOpenPaper(matchedPaperId)}
-                >
-                  {t('discover.open')}
-                </Button>
-              </>
+              <Button variant="link" size="sm" onClick={() => onOpenPaper(matchedPaperId)}>
+                {t('discover.open')}
+              </Button>
             )}
           </span>
         ) : (
-          <button
-            type="button"
-            disabled={importing}
+          <Button
+            variant="outline"
+            size="sm"
+            busy={importing}
+            icon={<Plus className="size-3.5" />}
+            className="mr-1.5"
             onClick={() => onImport(candidate)}
-            className="-mx-1.5 inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 text-xs font-medium text-accent transition-colors hover:bg-hover hover:underline underline-offset-3 disabled:opacity-50"
           >
-            {importing ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
             {importing ? t('discover.importing') : t('discover.import')}
-          </button>
+          </Button>
         )}
 
-        <span className="inline-flex items-center gap-3 text-xs text-ink-2">
-          <button
-            type="button"
-            onClick={() => onExploreGraph(candidate, 'citations')}
-            className="-mx-1.5 inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 transition-colors hover:bg-hover hover:text-ink"
-          >
-            <GitBranch className="size-3 text-ink-3" />
-            {t('discover.citedBy')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onExploreGraph(candidate, 'references')}
-            className="-mx-1.5 inline-flex min-h-[28px] items-center rounded px-1.5 transition-colors hover:bg-hover hover:text-ink"
-          >
-            {t('discover.references')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onExploreGraph(candidate, 'related')}
-            className="-mx-1.5 inline-flex min-h-[28px] items-center rounded px-1.5 transition-colors hover:bg-hover hover:text-ink"
-          >
-            {t('discover.related')}
-          </button>
-        </span>
+        <Button size="sm" icon={<GitBranch className="size-3.5" />} onClick={() => onExploreGraph(candidate, 'citations')}>
+          {t('discover.citedBy')}
+        </Button>
+        <Button size="sm" onClick={() => onExploreGraph(candidate, 'references')}>
+          {t('discover.references')}
+        </Button>
+        <Button size="sm" onClick={() => onExploreGraph(candidate, 'related')}>
+          {t('discover.related')}
+        </Button>
 
         {hasAbstract && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="-mx-1.5 inline-flex min-h-[28px] items-center gap-0.5 rounded px-1.5 text-xs text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            icon={<ChevronDown className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
           >
-            {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             {expanded ? t('discover.hideAbstract') : t('discover.showAbstract')}
-          </button>
+          </Button>
         )}
 
-        {externalUrl && (
-          <a
-            href={externalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="-mx-1.5 ml-auto inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 text-xs text-ink-3 transition-colors hover:bg-hover hover:text-accent"
-          >
-            {t('discover.openSource')}
-            <ExternalLink className="size-3" />
-          </a>
-        )}
+        <span className="ml-auto flex items-center gap-3 pl-2 text-xs text-ink-3">
+          <span data-tip={pdfHint} className="inline-flex items-center gap-1.5">
+            {PDF_ICON[candidate.pdf_status]}
+            {pdfLabel}
+          </span>
+          {externalUrl && (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-hover hover:text-ink"
+            >
+              {t('discover.openSource')}
+              <ExternalLink className="size-3" />
+            </a>
+          )}
+        </span>
       </div>
     </article>
   );

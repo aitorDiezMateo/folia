@@ -36,9 +36,9 @@ export const ReviewerAudit: React.FC<{ audit: ReviewerAuditData; onJumpToPage: (
   ];
 
   return (
-    <article className="mx-auto max-w-6xl px-8 pb-20 pt-8 @4xl:px-12">
-      <section className="max-w-[72ch] border-l-2 border-amber-500 pl-5">
-        <h2 className="mb-1 text-[13px] font-medium text-warn">{t('studio.verdict')}</h2>
+    <article className="mx-auto max-w-6xl px-5 pb-20 pt-7 @2xl:px-8 @4xl:px-12">
+      <section className="max-w-[76ch] rounded-lg bg-warn/8 px-5 py-4">
+        <h2 className="mb-1.5 text-[13px] font-medium text-warn">{t('studio.verdict')}</h2>
         <MarkdownRenderer content={audit.overall_verdict} className="font-serif-read" onCitationClick={onJumpToPage} />
       </section>
 

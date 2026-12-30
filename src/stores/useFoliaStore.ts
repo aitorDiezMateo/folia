@@ -154,6 +154,7 @@ interface FoliaState {
   setSotaModalOpen: (open: boolean) => void;
   setMultiPaperStudioOpen: (open: boolean) => void;
   notify: (message: string, tone?: 'info' | 'success' | 'error') => void;
+  dismissToast: (id: string) => void;
 }
 
 /** Below this width three panes cannot sit side by side, so the reader opens on one. */
@@ -252,11 +253,10 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
     notify: (message, tone = 'info') => {
       const id = crypto.randomUUID();
       set((s) => ({ toasts: [...s.toasts.slice(-2), { id, message, tone }] }));
-      setTimeout(
-        () => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-        tone === 'error' ? 6000 : 2800
-      );
+      setTimeout(() => get().dismissToast(id), tone === 'error' ? 8000 : 3200);
     },
+
+    dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
     bootstrap: async () => {
       set({ loading: true });

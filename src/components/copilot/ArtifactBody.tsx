@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type {
   AlgorithmSpecData,
@@ -59,6 +60,7 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
   onExplore,
   canAsk,
 }) => {
+  const { t } = useTranslation();
   switch (kind) {
     case 'architecture':
       return (
@@ -76,26 +78,26 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
     case 'algorithm_spec': {
       const spec = data as AlgorithmSpecData;
       const md = [
-        spec.summary && `**Summary**\n\n${spec.summary}`,
-        spec.problem_formulation && `### Problem formulation\n\n${spec.problem_formulation}`,
+        spec.summary && spec.summary,
+        spec.problem_formulation && `### ${t('studio.spec.problem')}\n\n${spec.problem_formulation}`,
         spec.equations?.length
-          ? `### Key equations\n\n${spec.equations
-              .map((eq) => `- ${eq.latex}${eq.meaning ? ` — ${eq.meaning}` : ''}`)
+          ? `### ${t('studio.spec.equations')}\n\n${spec.equations
+              .map((eq) => `- ${eq.latex}${eq.meaning ? `: ${eq.meaning}` : ''}`)
               .join('\n')}`
           : '',
         spec.hyperparameters?.length
-          ? `### Hyperparameters\n\n| Parameter | Value | Note |\n|---|---|---|\n${spec.hyperparameters
+          ? `### ${t('studio.spec.hyperparameters')}\n\n| ${t('studio.spec.parameter')} | ${t('studio.spec.value')} | ${t('studio.spec.note')} |\n|---|---|---|\n${spec.hyperparameters
               .map((h) => `| \`${h.name}\` | \`${h.value}\` | ${h.source_note || h.range || ''} |`)
               .join('\n')}`
           : '',
         spec.pseudocode_steps?.length
-          ? `### Algorithm steps\n\n${spec.pseudocode_steps
-              .map((s) => `${s.step}. **${s.title}** — ${s.detail}`)
+          ? `### ${t('studio.spec.steps')}\n\n${spec.pseudocode_steps
+              .map((s) => `${s.step}. **${s.title}**: ${s.detail}`)
               .join('\n')}`
           : '',
-        spec.python_skeleton && `### Python skeleton\n\n\`\`\`python\n${spec.python_skeleton}\n\`\`\``,
+        spec.python_skeleton && `### ${t('studio.spec.skeleton')}\n\n\`\`\`python\n${spec.python_skeleton}\n\`\`\``,
         spec.validation_tests?.length
-          ? `### Validation checks\n\n${spec.validation_tests.map((v) => `- ${v}`).join('\n')}`
+          ? `### ${t('studio.spec.checks')}\n\n${spec.validation_tests.map((v) => `- ${v}`).join('\n')}`
           : '',
       ]
         .filter(Boolean)
@@ -110,7 +112,7 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
       return inline ? (
         rendered
       ) : (
-        <div className="mx-auto max-w-4xl px-8 pb-16 pt-7 @4xl:px-12">
+        <div className="mx-auto max-w-4xl px-5 pb-16 pt-7 @2xl:px-8 @4xl:px-12">
           <h2 className="mb-4 text-lg font-semibold leading-snug">{spec.algorithm_name}</h2>
           {rendered}
         </div>
@@ -120,7 +122,16 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
       return <PrereqView data={data as PrerequisiteGraphData} paper={paper} lang={lang} inline={inline} />;
     case 'reviewer2': {
       const audit = <ReviewerAudit audit={data as ReviewerAuditData} onJumpToPage={onJumpToPage || nowhere} />;
-      return inline ? <div className="max-h-[560px] overflow-y-auto">{audit}</div> : <div className="h-full overflow-y-auto">{audit}</div>;
+      return (
+        <div
+          role="region"
+          aria-label={t('studio.reviewer2')}
+          tabIndex={0}
+          className={inline ? 'max-h-[560px] overflow-y-auto' : 'h-full overflow-y-auto'}
+        >
+          {audit}
+        </div>
+      );
     }
     case 'table_chart': {
       const chart = data as TableChartData;
@@ -139,7 +150,7 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
         );
       }
       return (
-        <div className="mx-auto max-w-5xl px-8 pb-16 pt-7 @4xl:px-12">
+        <div className="mx-auto max-w-5xl px-5 pb-16 pt-7 @2xl:px-8 @4xl:px-12">
           <h2 className="text-lg font-semibold leading-snug">{chart.title}</h2>
           {chart.insight && (
             <MarkdownRenderer
@@ -166,7 +177,7 @@ export const ArtifactBody: React.FC<ArtifactBodyProps> = ({
       }
       return (
         <div
-          className={`mx-auto flex h-full max-w-6xl flex-col px-8 pb-6 pt-7 @4xl:px-12 ${tall ? 'min-h-[560px]' : 'min-h-[460px]'}`}
+          className={`mx-auto flex h-full max-w-6xl flex-col px-5 pb-6 pt-7 @2xl:px-8 @4xl:px-12 ${tall ? 'min-h-[560px]' : 'min-h-[460px]'}`}
         >
           <h2 className="text-lg font-semibold leading-snug">{lab.title}</h2>
           {lab.description && (

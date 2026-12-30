@@ -5,7 +5,8 @@ import { api } from '../../services/api';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { LanguageCode, Paper } from '../../types/folia';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
-import { Button, IconButton, SkeletonLines } from '../common/ui';
+import { FIELD } from '../common/field';
+import { Button, ErrorNotice, Field, IconButton, SkeletonLines } from '../common/ui';
 
 export interface ToolRequest {
   kind: 'equation' | 'table';
@@ -92,7 +93,10 @@ export const InsightTool: React.FC<{
         <h2 className="text-[13px] font-medium">{isEquation ? t('reader.breakdownEq') : t('reader.translateTable')}</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-1">
+        <Field label={isEquation ? t('copilot.equationPlaceholder') : t('copilot.tablePlaceholder')}>
+          {(props) => (
         <textarea
+          {...props}
           autoFocus={!request.input}
           rows={2}
           value={input}
@@ -103,19 +107,19 @@ export const InsightTool: React.FC<{
               void run(input.trim());
             }
           }}
-          placeholder={isEquation ? t('copilot.equationPlaceholder') : t('copilot.tablePlaceholder')}
-          aria-label={isEquation ? t('copilot.equationPlaceholder') : t('copilot.tablePlaceholder')}
-          className={`field-sizing-content block max-h-44 w-full resize-none border-b border-line-strong bg-transparent pb-2 leading-relaxed focus:border-accent ${
-            isEquation ? 'font-mono text-xs' : 'text-[13px]'
+          className={`${FIELD} field-sizing-content block !h-auto max-h-44 min-h-16 resize-none py-2 leading-relaxed ${
+            isEquation ? 'font-mono' : ''
           }`}
         />
+          )}
+        </Field>
         {visualCrop && (
           <img src={visualCrop.imageBase64} alt={t('copilot.scopes.visual_crop')} className="mt-3 max-h-32 rounded" />
         )}
         <div className="mt-3 flex items-center gap-2">
           <Button
             variant="primary"
-            className="h-7"
+            size="sm"
             busy={status === 'loading'}
             disabled={!canRun}
             onClick={() => void run(input.trim())}
@@ -124,7 +128,7 @@ export const InsightTool: React.FC<{
           </Button>
           {result && status !== 'loading' && (
             <Button
-              className="h-7"
+              size="sm"
               disabled={pinned}
               icon={pinned ? <Check className="size-3.5 text-ok" /> : <Pin className="size-3.5" />}
               onClick={() => void pin()}
@@ -134,7 +138,7 @@ export const InsightTool: React.FC<{
           )}
         </div>
 
-        {status === 'error' && <p className="mt-5 text-[13px] text-ink-2">{t('copilot.toolFailed')}</p>}
+        {status === 'error' && <ErrorNotice className="mt-5" title={t('copilot.toolFailed')} />}
         {status === 'loading' && <SkeletonLines lines={5} className="mt-6" />}
 
         {result && status !== 'loading' && isEquation && (
@@ -150,7 +154,7 @@ export const InsightTool: React.FC<{
                     </dt>
                     <dd className="min-w-0 leading-relaxed">
                       {tm.meaning}
-                      {tm.role && <span className="text-ink-3"> · {tm.role}</span>}
+                      {tm.role && <span className="block text-ink-3">{tm.role}</span>}
                     </dd>
                   </div>
                 ))}

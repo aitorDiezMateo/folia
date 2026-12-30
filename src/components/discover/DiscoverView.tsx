@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertCircle,
   ArrowLeft,
+  Check,
   ChevronRight,
   RefreshCw,
   Search,
@@ -23,8 +23,20 @@ import type {
   LanguageCode,
   Paper,
 } from '../../types/folia';
+import { FIELD } from '../common/field';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
-import { Button, IconButton, Segmented, SkeletonLines, Spinner } from '../common/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorNotice,
+  IconButton,
+  Kbd,
+  PageHeader,
+  Segmented,
+  SkeletonLines,
+  SkeletonPapers,
+  Spinner,
+} from '../common/ui';
 import { DiscoverAssessmentPanel, LocalMatchesStrip } from './DiscoverAssessment';
 import { DiscoverResultRow } from './DiscoverResultRow';
 import { ProjectRecommendations } from './ProjectRecommendations';
@@ -49,6 +61,11 @@ interface SynthesisState {
   generatedBy: string;
   error: string;
 }
+
+const filterChip = (active: boolean) =>
+  `inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium transition-colors ${
+    active ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-hover hover:text-ink'
+  }`;
 
 const ALL_SOURCES: DiscoverSource[] = ['openalex', 'semantic_scholar', 'arxiv'];
 
@@ -486,37 +503,37 @@ export const DiscoverView: React.FC = () => {
 
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-8 pb-24 pt-9 lg:px-12">
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold tracking-[-0.018em]">{t('discover.title')}</h1>
-            <p className="mt-1 max-w-xl text-sm text-ink-2">{t('discover.subtitle')}</p>
-          </div>
-          {projects.length > 0 && (
-            <label className="flex shrink-0 items-center gap-2 text-xs text-ink-3">
-              <span>{t('discover.destinationProject')}</span>
-              <select
-                value={effectiveProjectId}
-                onChange={(e) => setTargetProjectId(e.target.value)}
-                aria-label={t('discover.destinationProject')}
-                className="h-8 max-w-52 rounded-md border border-line-strong bg-transparent px-2.5 text-[13px] font-medium text-ink focus:border-accent"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </header>
+      <div className="mx-auto max-w-5xl px-5 pb-24 pt-6 sm:px-8 md:pt-9 lg:px-12">
+        <PageHeader
+          title={t('discover.title')}
+          actions={
+            projects.length > 0 && (
+              <label className="block text-xs font-medium text-ink-2">
+                <span className="mb-1 block">{t('discover.destinationProject')}</span>
+                <select
+                  value={effectiveProjectId}
+                  onChange={(e) => setTargetProjectId(e.target.value)}
+                  className={`${FIELD} max-w-60`}
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          }
+        >
+          {t('discover.subtitle')}
+        </PageHeader>
 
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void executeSearch();
           }}
-          className="mt-6 flex h-11 items-center gap-2.5 rounded-lg bg-hover pl-3.5 pr-1.5 ring-1 ring-transparent transition focus-within:bg-canvas focus-within:ring-accent"
+          className="focus-ring mt-6 flex min-h-11 flex-wrap items-center gap-2.5 rounded-lg border border-line-control/70 bg-elevated py-1 pl-3.5 pr-1.5 transition-[border-color,box-shadow]"
         >
           {searchStatus === 'loading' ? (
             <Spinner className="shrink-0" />
@@ -524,19 +541,22 @@ export const DiscoverView: React.FC = () => {
             <Search className="size-4 shrink-0 text-ink-3" />
           )}
           <input
+            data-view-search
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
             placeholder={t('discover.placeholder')}
             aria-label={t('discover.placeholder')}
-            className="h-full min-w-0 flex-1 bg-transparent text-sm"
+            className="h-8 min-w-48 flex-1 truncate bg-transparent text-sm"
           />
+          {!query && <Kbd className="hidden sm:inline-flex">/</Kbd>}
           {query && (
             <IconButton label={t('discover.clear')} onClick={() => setQuery('')}>
               <X className="size-3.5" />
             </IconButton>
           )}
           <Segmented<'ai' | 'keyword'>
-            label={t('discover.search')}
+            label={t('discover.searchMode')}
             value={mode}
             onChange={setMode}
             options={[
@@ -551,16 +571,14 @@ export const DiscoverView: React.FC = () => {
 
         {/* Filter strip */}
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-3 text-xs text-ink-2">
-          <div className="inline-flex items-center gap-1">
+          <div role="group" aria-label={t('discover.yearFrom')} className="inline-flex items-center gap-0.5">
             {(['any', '1y', '3y', '5y'] as const).map((preset) => (
               <button
                 key={preset}
                 type="button"
                 aria-pressed={yearPreset === preset}
                 onClick={() => applyYearPreset(preset)}
-                className={`h-6 rounded-md px-2 font-medium transition-colors ${
-                  yearPreset === preset ? 'bg-active text-ink' : 'text-ink-3 hover:bg-hover hover:text-ink'
-                }`}
+                className={filterChip(yearPreset === preset)}
               >
                 {preset === 'any'
                   ? t('discover.yearAny')
@@ -588,7 +606,7 @@ export const DiscoverView: React.FC = () => {
               }}
               placeholder={t('discover.yearFrom')}
               aria-label={t('discover.yearFrom')}
-              className="ml-1 h-6 w-16 rounded-md border border-line-strong bg-transparent px-1.5 text-center text-xs tabular-nums text-ink focus:border-accent"
+              className="focus-ring ml-1 h-7 w-20 rounded-md border border-line-control/70 bg-elevated px-2 text-xs tabular-nums text-ink transition-[border-color,box-shadow]"
             />
           </div>
 
@@ -596,12 +614,9 @@ export const DiscoverView: React.FC = () => {
             type="button"
             aria-pressed={openAccessOnly}
             onClick={() => setOpenAccessOnly((v) => !v)}
-            className={`inline-flex h-6 items-center rounded-md border px-2.5 font-medium transition-colors ${
-              openAccessOnly
-                ? 'border-ok/40 bg-ok/12 text-ok'
-                : 'border-line-strong text-ink-2 hover:bg-hover hover:text-ink'
-            }`}
+            className={filterChip(openAccessOnly)}
           >
+            {openAccessOnly && <Check className="size-3.5" />}
             {t('discover.pdfOnly')}
           </button>
 
@@ -610,8 +625,7 @@ export const DiscoverView: React.FC = () => {
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as DiscoverSort)}
-              aria-label={t('discover.sort')}
-              className="h-6 rounded-md border border-line-strong bg-transparent px-1.5 text-xs font-medium text-ink focus:border-accent"
+              className="h-7 rounded-md bg-transparent pl-1.5 text-xs font-medium text-ink hover:bg-hover"
             >
               <option value="relevance">{t('discover.sortRelevance')}</option>
               <option value="citations">{t('discover.sortCitations')}</option>
@@ -619,7 +633,7 @@ export const DiscoverView: React.FC = () => {
             </select>
           </label>
 
-          <div className="inline-flex flex-wrap items-center gap-1">
+          <div role="group" aria-label={t('discover.sources')} className="inline-flex flex-wrap items-center gap-0.5">
             {ALL_SOURCES.map((src) => {
               const active = sources.includes(src);
               return (
@@ -628,10 +642,9 @@ export const DiscoverView: React.FC = () => {
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleSource(src)}
-                  className={`h-6 rounded-md px-2 font-medium transition-colors ${
-                    active ? 'bg-accent-soft text-accent' : 'text-ink-3 hover:bg-hover hover:text-ink'
-                  }`}
+                  className={filterChip(active)}
                 >
+                  {active && <Check className="size-3.5" />}
                   {sourceOptionLabel(src)}
                 </button>
               );
@@ -639,20 +652,16 @@ export const DiscoverView: React.FC = () => {
           </div>
 
           {filtersChangedFromLastSearch && (
-            <button
-              type="button"
-              onClick={() => void executeSearch()}
-              className="ml-auto inline-flex h-6 items-center font-medium text-accent hover:underline underline-offset-3"
-            >
+            <Button variant="outline" size="sm" className="fade-in ml-auto" onClick={() => void executeSearch()}>
               {t('discover.applyFilters')}
-            </button>
+            </Button>
           )}
         </div>
 
         {/* Snowballing breadcrumb */}
         {graphStack.length > 0 && (
           <nav
-            aria-label={t('discover.searchResults')}
+            aria-label={t('discover.trail')}
             className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3 text-xs"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-1 text-ink-2">
@@ -673,13 +682,13 @@ export const DiscoverView: React.FC = () => {
                   <React.Fragment key={`${step.key}-${idx}`}>
                     <ChevronRight className="size-3.5 shrink-0 text-ink-3" />
                     {isLast ? (
-                      <span className="max-w-xs truncate font-medium text-ink" title={label}>
+                      <span aria-current="page" className="max-w-xs truncate font-medium text-ink" data-tip={label}>
                         {label}
                       </span>
                     ) : (
                       <button
                         type="button"
-                        title={label}
+                        data-tip={label}
                         onClick={() => {
                           requestSeq.current += 1;
                           setGraphStack((prev) => prev.slice(0, idx + 1));
@@ -727,7 +736,7 @@ export const DiscoverView: React.FC = () => {
                           setYearFromInput(String(searchResponse.plan?.year_from));
                           setYearPreset('custom');
                         }}
-                        className="ml-2 inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:opacity-85"
+                        className="ml-2 font-medium text-accent hover:underline underline-offset-3"
                       >
                         {t('discover.sinceYear', { year: searchResponse.plan.year_from })}
                       </button>
@@ -746,7 +755,7 @@ export const DiscoverView: React.FC = () => {
                           setMode('keyword');
                           void executeSearch({ overrideQuery: q, overrideMode: 'keyword' });
                         }}
-                        className="inline-flex min-h-[26px] items-center rounded-full bg-hover px-2.5 py-1 text-ink-2 transition-colors hover:bg-active hover:text-ink"
+                        className="inline-flex min-h-[26px] items-center rounded-md bg-hover px-2 py-1 text-left text-ink-2 transition-colors hover:bg-active hover:text-ink"
                       >
                         {q}
                       </button>
@@ -765,12 +774,11 @@ export const DiscoverView: React.FC = () => {
                   return (
                     <span
                       key={src}
-                      title={info.message || undefined}
-                      className={`inline-flex items-center gap-1 tabular-nums ${problem ? 'text-warn' : ''}`}
+                      data-tip={info.message || undefined}
+                      className={`inline-flex items-center gap-1.5 tabular-nums ${problem ? 'text-warn' : ''}`}
                     >
                       <span>{label}</span>
-                      <span aria-hidden>·</span>
-                      <span>{info.status === 'ok' ? info.count : statusNote}</span>
+                      <span className={problem ? '' : 'font-medium text-ink-2'}>{info.status === 'ok' ? info.count : statusNote}</span>
                     </span>
                   );
                 })}
@@ -861,9 +869,9 @@ export const DiscoverView: React.FC = () => {
 
         {/* Collapsible synthesis editorial block */}
         {currentSynthesis?.open && (
-          <section className="fade-up mt-5 border-l-2 border-accent pl-4">
+          <section className="fade-up mt-5 rounded-lg bg-rail px-5 py-4">
             <div className="mb-2 flex items-center justify-between gap-3">
-              <h2 className="text-xs font-semibold text-accent">{t('discover.synthesisTitle')}</h2>
+              <h2 className="text-sm font-semibold">{t('discover.synthesisTitle')}</h2>
               <IconButton
                 label={t('app.close')}
                 className="size-6"
@@ -877,7 +885,7 @@ export const DiscoverView: React.FC = () => {
             ) : currentSynthesis.error ? (
               <p className="text-sm text-bad">{currentSynthesis.error}</p>
             ) : (
-              <div className="max-h-[380px] overflow-y-auto pr-2">
+              <div tabIndex={0} role="region" aria-label={t('discover.synthesisTitle')} className="max-h-[380px] overflow-y-auto pr-2">
                 <MarkdownRenderer content={currentSynthesis.markdown} className="chat-prose" />
               </div>
             )}
@@ -929,30 +937,25 @@ export const DiscoverView: React.FC = () => {
             onExploreGraph={handleExploreFromCandidate}
           />
         ) : isBusy ? (
-          <section className="py-10">
-            <p className="mb-6 text-sm text-ink-2">
+          <section aria-busy className="pt-7">
+            <p role="status" className="text-sm text-ink-2">
               {currentGraph
                 ? t('discover.loadingGraph')
                 : mode === 'ai'
                   ? t('discover.loadingAi')
                   : t('discover.loading')}
             </p>
-            <div className="space-y-8">
-              <SkeletonLines lines={3} />
-              <SkeletonLines lines={3} />
-              <SkeletonLines lines={3} />
-            </div>
+            <SkeletonPapers rows={4} className="mt-2" />
           </section>
         ) : (currentGraph ? currentGraph.status === 'error' : searchStatus === 'error') ? (
-          <section className="py-16 text-center">
-            <AlertCircle className="mx-auto size-6 text-bad" />
-            <h2 className="mt-2.5 text-sm font-semibold">{t('discover.errorTitle')}</h2>
-            <p className="mt-1 text-sm text-ink-2">
-              {currentGraph ? currentGraph.error : searchError}
-            </p>
+          <ErrorNotice
+            className="mt-6"
+            title={t('discover.errorTitle')}
+            message={currentGraph ? currentGraph.error : searchError}
+            action={
             <Button
-              variant="link"
-              className="mt-3"
+              variant="outline"
+              size="sm"
               onClick={() => {
                 if (currentGraph) {
                   void runGraph({
@@ -969,28 +972,21 @@ export const DiscoverView: React.FC = () => {
             >
               {t('discover.retry')}
             </Button>
-          </section>
+            }
+          />
         ) : activeCandidates.length === 0 ? (
           !currentGraph && searchResponse?.assessment ? null : (
-            <section className="py-20 text-center">
-              <h2 className="text-sm font-semibold">{t('discover.noResults')}</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm text-ink-2">{t('discover.noResultsHint')}</p>
-            </section>
+            <EmptyState title={t('discover.noResults')}>{t('discover.noResultsHint')}</EmptyState>
           )
         ) : displayedCandidates.length === 0 ? (
-          <section className="py-16 text-center">
-            <h2 className="text-sm font-semibold">{t('discover.filteredOut')}</h2>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-4">
-              <Button variant="link" onClick={resetFilters}>
+          <EmptyState
+            title={t('discover.filteredOut')}
+            actions={
+              <Button variant="outline" onClick={resetFilters}>
                 {t('discover.resetFilters')}
               </Button>
-              {!currentGraph && (
-                <Button variant="link" onClick={() => void executeSearch()}>
-                  {t('discover.applyFilters')}
-                </Button>
-              )}
-            </div>
-          </section>
+            }
+          />
         ) : (
           <section className="mt-1">
             {displayedCandidates.map((candidate) => {

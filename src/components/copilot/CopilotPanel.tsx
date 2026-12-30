@@ -447,7 +447,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
         {list.map((c, i) => (
           <PageChip
             key={i}
-            title={[c.paper_id !== paper.id && c.paper_title, c.snippet].filter(Boolean).join(' — ')}
+            title={[c.paper_id !== paper.id && c.paper_title, c.snippet].filter(Boolean).join(': ')}
             onClick={() => openCitation(c)}
           >
             {[t('reader.pageN', { page: c.page_number }), c.section_title].filter(Boolean).join(' · ')}
@@ -463,9 +463,9 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
         <h2 className="text-[13px] font-semibold">Copilot</h2>
         <button
           type="button"
-          title={t('copilot.changeModel')}
+          data-tip={t('copilot.changeModel')}
           onClick={() => setSettingsOpen(true)}
-          className={`min-w-0 truncate text-xs hover:text-ink ${noProvider ? 'text-warn' : 'text-ink-3'}`}
+          className={`min-w-0 truncate rounded-sm text-xs transition-colors hover:text-ink ${noProvider ? 'text-warn' : 'text-ink-3'}`}
         >
           {noProvider ? t('copilot.noProvider') : model || t('copilot.autoModel')}
         </button>
@@ -499,6 +499,9 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
               else if (el.scrollTop < lastTopRef.current) followRef.current = false;
               lastTopRef.current = el.scrollTop;
             }}
+            role="region"
+            aria-label={t('copilot.conversation')}
+            tabIndex={0}
             className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"
           >
             <div ref={keepFollowing} className="flow-root">
@@ -531,7 +534,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                           key={q}
                           type="button"
                           onClick={() => void send(q)}
-                          className="block w-full border-b border-line py-2.5 text-left text-[13.5px] leading-snug last:border-0 hover:text-accent"
+                          className="block w-full border-b border-line py-2.5 text-left text-[13.5px] leading-snug transition-colors last:border-0 hover:text-accent"
                         >
                           {q}
                         </button>
@@ -547,7 +550,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                             key={c.name}
                             type="button"
                             onClick={c.run}
-                            className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-ink-2 hover:bg-hover hover:text-ink"
+                            className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-ink-2 transition-colors hover:bg-hover hover:text-ink"
                           >
                             <span className="text-ink-3">{c.icon}</span>
                             <span className="truncate">{c.label}</span>
@@ -565,9 +568,9 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                     <div key={msg.id} className="ml-8 mt-6 flex flex-col items-end first:mt-3">
                       <div className="min-w-0 max-w-full overflow-hidden rounded-xl bg-active px-3 py-2 text-[13.5px] leading-relaxed">
                         {cited && (
-                          <p className="mb-1.5 line-clamp-3 border-l-2 border-line-strong pl-2 text-xs text-ink-2">
+                          <blockquote className="mb-2 line-clamp-3 rounded-md bg-canvas/70 px-2 py-1.5 text-xs text-ink-2">
                             {cited}
-                          </p>
+                          </blockquote>
                         )}
                         <p className="whitespace-pre-wrap break-words">{question}</p>
                       </div>
@@ -593,7 +596,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                     {renderSources(msg.citations)}
                     <div className="-ml-2 mt-1.5 flex items-center">
                       <Button
-                        className="h-7 px-2 text-xs"
+                        size="sm"
                         disabled={pinned}
                         icon={pinned ? <Check className="size-3.5 text-ok" /> : <Pin className="size-3.5" />}
                         onClick={() => void pin(msg, i)}
@@ -602,7 +605,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                       </Button>
                       <IconButton
                         label={t('app.copy')}
-                        className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                        className="reveal"
                         onClick={() => void copy(msg)}
                       >
                         {copiedId === msg.id ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
@@ -632,9 +635,12 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
               )}
 
               {failure && (
-                <div className="mt-4 text-[13px] leading-relaxed">
-                  <p className={failure.stopped ? 'text-ink-3' : 'text-bad'}>{failure.message}</p>
-                  <div className="mt-1.5 flex gap-4">
+                <div
+                  role={failure.stopped ? 'status' : 'alert'}
+                  className={`fade-in mt-4 text-[13px] leading-relaxed ${failure.stopped ? '' : 'rounded-lg bg-bad/8 px-3.5 py-3'}`}
+                >
+                  <p className={failure.stopped ? 'text-ink-3' : 'break-words text-ink'}>{failure.message}</p>
+                  <div className="mt-2 flex flex-wrap gap-4">
                     <Button variant="link" onClick={retry}>
                       {t('app.retry')}
                     </Button>
@@ -654,7 +660,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
               <div
                 role="listbox"
                 aria-label={t('copilot.commands')}
-                className="fade-up absolute inset-x-3 bottom-full z-10 mb-1.5 rounded-lg border border-line bg-elevated p-1 shadow-float"
+                className="fade-up absolute inset-x-3 bottom-full z-panel mb-1.5 rounded-lg bg-elevated p-1 shadow-float"
               >
                 {matches.map((c, i) => (
                   <MenuItem
@@ -689,7 +695,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                       </span>
                       <Button
                         variant="link"
-                        className="text-xs"
+                        size="sm"
                         icon={<FlaskConical className="size-3.5" />}
                         onClick={() =>
                           launchStudioLab({
@@ -709,7 +715,7 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                   )}
                   {quote && (
                     <div className="flex items-start gap-2 text-xs">
-                      <p className="line-clamp-2 flex-1 border-l-2 border-accent pl-2 leading-relaxed text-ink-2">
+                      <p className="line-clamp-2 flex-1 rounded-md bg-accent-soft px-2 py-1.5 leading-relaxed text-ink-2">
                         {quote}
                       </p>
                       <IconButton label={t('copilot.removeQuote')} className="size-6" onClick={() => setQuote('')}>
@@ -742,8 +748,8 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                       type="button"
                       onClick={toggle}
                       aria-expanded={open}
-                      title={t('copilot.scope')}
-                      className="flex h-7 min-w-0 max-w-52 items-center gap-1 rounded-md px-2 text-xs text-ink-2 hover:bg-hover hover:text-ink"
+                      data-tip={t('copilot.scope')}
+                      className="flex h-7 min-w-0 max-w-52 items-center gap-1 rounded-md px-2 text-xs text-ink-2 transition-colors hover:bg-hover hover:text-ink"
                     >
                       <span className="truncate">{scopeLabel}</span>
                       <ChevronDown className="size-3 shrink-0" />
@@ -803,9 +809,9 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                   <button
                     type="button"
                     aria-label={t('copilot.stop')}
-                    title={t('copilot.stop')}
+                    data-tip={t('copilot.stop')}
                     onClick={() => abortRef.current?.abort('stop' satisfies AbortReason)}
-                    className="flex size-7 items-center justify-center rounded-full bg-ink text-canvas"
+                    className="flex size-7 items-center press justify-center rounded-md bg-ink text-canvas"
                   >
                     <Square className="size-2.5 fill-current" />
                   </button>
@@ -813,10 +819,11 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                   <button
                     type="button"
                     aria-label={t('copilot.send')}
-                    title={t('copilot.send')}
+                    data-tip={t('copilot.send')}
+                    data-tip-keys="Enter"
                     disabled={!input.trim() && !quote}
                     onClick={submit}
-                    className="flex size-7 items-center justify-center rounded-full bg-accent-solid text-white transition-colors disabled:bg-active disabled:text-ink-3"
+                    className="flex size-7 items-center press justify-center rounded-md bg-accent-solid text-white transition-[background-color,color,filter,transform] hover:enabled:brightness-110 disabled:bg-active disabled:text-ink-3"
                   >
                     <ArrowUp className="size-4" />
                   </button>

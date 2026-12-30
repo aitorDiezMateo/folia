@@ -53,7 +53,7 @@ function nodeHeight(n: FlowNode, width: number): number {
 
 const Card: React.FC<NodeProps<CardNode>> = ({ data }) => (
   <div
-    title={data.title}
+    data-tip={data.title}
     className={`flex h-full flex-col justify-center rounded-lg border px-3 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
       data.active || data.emphasis
         ? 'border-accent bg-accent-soft shadow-[0_0_0_1px_var(--accent)]'
@@ -295,7 +295,22 @@ export const FlowCanvas: React.FC<{
   }, [safeEdges, activeEdgeIds, layout]);
 
   return (
-    <div ref={stageRef} className="size-full" role="figure" aria-label={label}>
+    <div
+      ref={stageRef}
+      className="size-full"
+      role="figure"
+      aria-label={label}
+      aria-busy={!layout}
+      onKeyDown={(e) => {
+        // React Flow only selects a focused node on Enter; here that has to open it, as a click does.
+        if (!onNodeClick || (e.key !== 'Enter' && e.key !== ' ')) return;
+        const id = (e.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id;
+        if (!id) return;
+        e.preventDefault();
+        onNodeClick(id);
+      }}
+    >
+      {!layout && <div className="skeleton m-4 h-[calc(100%-2rem)]" aria-hidden />}
       {layout && (
         <ReactFlow
           nodes={rfNodes}
@@ -311,6 +326,8 @@ export const FlowCanvas: React.FC<{
           zoomOnScroll={!embedded}
           preventScrolling={!embedded}
           nodesDraggable={false}
+          nodesFocusable={Boolean(onNodeClick)}
+          edgesFocusable={false}
           nodesConnectable={false}
           fitView
           fitViewOptions={FIT}

@@ -5,7 +5,7 @@
     "agents": "Agentes",
     "settings": "Ajustes",
     "commandPalette": "Buscar y ejecutar comandos",
-    "backendOffline": "Folia no puede conectar con su servicio local. Inícialo con: npm run backend",
+    "backendOffline": "Folia no puede conectar con su servicio local. Inícialo con npm run backend y reinténtalo.",
     "retry": "Reintentar",
     "close": "Cerrar",
     "copy": "Copiar",
@@ -15,7 +15,17 @@
     "requestFailed": "No se pudo completar. Inténtalo de nuevo.",
     "closeTab": "Cerrar {{title}}",
     "dropInto": "Suelta los PDF para añadirlos a {{project}}",
-    "usageBadge": "Últimos 30 días: {{tokens}} tokens, {{cost}}. Abrir el uso"
+    "usageBadge": "Últimos 30 días: {{tokens}} tokens, {{cost}}. Abrir el uso",
+    "search": "Buscar",
+    "views": "Vistas",
+    "openPapers": "Artículos abiertos",
+    "skipToContent": "Saltar al contenido",
+    "reload": "Recargar",
+    "viewFailed": "No se pudo abrir esta vista.",
+    "pendingReviews": "por revisar",
+    "starting": "Iniciando Folia. Tarda unos segundos.",
+    "backendOfflineDesktop": "El servicio local de Folia no responde. Puede tardar unos segundos en arrancar. Si el aviso no desaparece, cierra Folia y vuelve a abrirla.",
+    "connectionLost": "El servicio local de Folia no responde. Vuelve a intentarlo en un momento."
   },
   "palette": {
     "placeholder": "Ve a un artículo o ejecuta un comando",
@@ -25,14 +35,17 @@
     "workspace": "Espacio de trabajo",
     "splitHint": "El PDF junto al Living Paper",
     "toLight": "Cambiar a tema claro",
-    "toDark": "Cambiar a tema oscuro"
+    "toDark": "Cambiar a tema oscuro",
+    "move": "Moverse",
+    "run": "Abrir"
   },
   "sota": {
     "title": "Matriz comparativa",
     "loading": "Comparando los artículos de este proyecto…",
     "table": "Tabla",
     "copyAs": "Copiar {{format}}",
-    "takeaway": "Idea clave"
+    "takeaway": "Idea clave",
+    "failed": "No se pudo crear la comparación."
   },
   "library": {
     "projects": "Proyectos",
@@ -65,14 +78,12 @@
     "attachPdf": "Adjuntar PDF",
     "metadataOnly": "Sin PDF",
     "unknownAuthors": "Autores desconocidos",
-    "changeStatus": "Estado: {{status}}. Haz clic para cambiarlo",
+    "changeStatus": "Estado: {{status}}. Cambiarlo",
     "shortSummary": "Resumen",
     "editSummary": "Editar resumen",
     "quickNotes": "Nota",
     "quickNotesPlaceholder": "¿Por qué te interesa este artículo?",
     "editNote": "Editar nota",
-    "note": "nota",
-    "openReader": "Leer",
     "cite": "Citar",
     "topics": "Temas",
     "delete": "Eliminar",
@@ -105,7 +116,31 @@
     "importFailed": "No se pudo añadir este artículo",
     "noProject": "Crea primero un proyecto y después añade artículos",
     "onlyPdf": "Solo se pueden añadir archivos PDF",
-    "paperRemoved": "Artículo eliminado"
+    "paperRemoved": "Artículo eliminado",
+    "rail": "Proyectos y filtros",
+    "projectsAndTopics": "Proyectos y temas",
+    "topicColor": "Color del tema",
+    "colors": {
+      "blue": "Azul",
+      "green": "Verde",
+      "amber": "Ámbar",
+      "violet": "Violeta",
+      "red": "Rojo",
+      "cyan": "Cian"
+    },
+    "projectTools": "Este proyecto",
+    "addNote": "Añadir una nota",
+    "pages_one": "{{count}} página",
+    "pages_other": "{{count}} páginas",
+    "showing": "{{shown}} de {{total}} artículos",
+    "sortBy": "Ordenar por",
+    "sort": {
+      "added": "Fecha de alta",
+      "year": "Año",
+      "title": "Título"
+    },
+    "findInDiscover": "Buscar artículos",
+    "pages_many": "{{count}} páginas"
   },
   "discover": {
     "title": "Descubrir",
@@ -117,9 +152,9 @@
     "search": "Buscar",
     "clear": "Limpiar",
     "yearAny": "Todos",
-    "year1y": "1a",
-    "year3y": "3a",
-    "year5y": "5a",
+    "year1y": "1 año",
+    "year3y": "3 años",
+    "year5y": "5 años",
     "yearFrom": "Desde",
     "pdfOnly": "Solo con PDF",
     "applyFilters": "Buscar con estos filtros",
@@ -134,7 +169,6 @@
     "sources": "Fuentes",
     "sourceOpenAlex": "OpenAlex",
     "sourceS2": "Semantic Scholar",
-    "sourceS2Short": "S2",
     "sourceArxiv": "arXiv",
     "searchResults": "Resultados",
     "backToSearch": "Volver a la búsqueda",
@@ -175,10 +209,10 @@
     ],
     "pdfDirect": "PDF",
     "pdfDirectHint": "Enlace directo a PDF de acceso abierto disponible al importar.",
-    "pdfOa": "OA · ¿PDF?",
+    "pdfOa": "PDF probable",
     "pdfOaHint": "Marcado como acceso abierto: Folia intentará buscar el PDF con Unpaywall al importar.",
-    "pdfPaywall": "DOI",
-    "pdfPaywallHint": "No se detectó PDF directo: importa los metadatos para adjuntar el PDF después.",
+    "pdfPaywall": "Sin PDF",
+    "pdfPaywallHint": "No hay PDF directo: se importan los datos para adjuntar el PDF después.",
     "citations_one": "{{formatted}} cita",
     "citations_many": "{{formatted}} citas",
     "citations_other": "{{formatted}} citas",
@@ -191,7 +225,7 @@
     "hideAbstract": "Ocultar resumen",
     "unknownAuthors": "Autores desconocidos",
     "importedWithPdf": "Importado con PDF completo",
-    "importedMetadataOnly": "Solo metadatos importados: adjunta el PDF cuando lo tengas",
+    "importedMetadataOnly": "Importado sin su PDF: adjúntalo cuando lo tengas.",
     "alreadyInLibraryToast": "Ya está en tu biblioteca",
     "explorePaper": "Explorar citas y relacionados",
     "citationsAndRelated": "Citas y relacionados",
@@ -222,7 +256,11 @@
     "basedOnDescription": "Basado en la descripción del proyecto",
     "recommendationsLoading": "Buscando recomendaciones para {{project}}…",
     "refreshRecommendations": "Actualizar recomendaciones",
-    "noRecommendations": "Aún no hay nuevas recomendaciones. Prueba a buscar arriba o añade artículos al proyecto."
+    "noRecommendations": "Aún no hay nuevas recomendaciones. Prueba a buscar arriba o añade artículos al proyecto.",
+    "recommendationsFailed": "No se pudieron cargar las recomendaciones.",
+    "suggestedSearches": "Búsquedas sugeridas",
+    "searchMode": "Modo de búsqueda",
+    "trail": "Recorrido de citas"
   },
   "reader": {
     "pdf": "PDF",
@@ -254,7 +292,6 @@
     "stubNotice": "Esta página es solo provisional. Adjunta el PDF para leer el artículo.",
     "pdfFailed": "No se pudo abrir este PDF.",
     "selectionTools": "Acciones para el texto seleccionado",
-    "highlight": "Subrayar",
     "colors": {
       "yellow": "Subrayar en amarillo",
       "blue": "Subrayar en azul",
@@ -335,13 +372,16 @@
     "notePlaceholder": "Escribe una nota. Admite Markdown y LaTeX.",
     "prerequisiteLoading": "Redactando la explicación completa…",
     "prerequisiteFailed": "No se pudo redactar la explicación completa.",
-    "prerequisiteRetry": "Reintentar"
+    "prerequisiteRetry": "Reintentar",
+    "toolbar": "Herramientas del lector",
+    "explorer": "Explorador",
+    "living": "Living Paper"
   },
   "studio": {
     "architecture": "Arquitectura",
     "algorithm": "Traza del algoritmo",
     "prereq": "Conocimientos previos",
-    "table_chart": "Tabla → Gráfico",
+    "table_chart": "Tabla a gráfico",
     "micro_sim": "Microsimulación",
     "reviewer2": "Auditoría del Revisor 2",
     "stub": "Studio necesita el artículo completo. Adjunta el PDF para dibujar su arquitectura, seguir su algoritmo y auditar sus afirmaciones.",
@@ -435,7 +475,7 @@
       "json": "Datos"
     },
     "refine": "Ajustar esta visualización",
-    "refinePlaceholder": "Ajusta esta visualización… p. ej., añade un control para λ, prueba un caso límite o combínala con un gráfico",
+    "refinePlaceholder": "Ajusta esta visualización: añade un control para λ, prueba un caso límite…",
     "refining": "Ajustando… puede tardar un minuto",
     "kinds": {
       "custom_lab": "Laboratorio interactivo",
@@ -444,7 +484,8 @@
       "table_chart": "Gráfico a medida",
       "micro_sim": "Microsimulación",
       "prereq": "Conocimientos previos",
-      "reviewer2": "Auditoría del Revisor 2"
+      "reviewer2": "Auditoría del Revisor 2",
+      "algorithm_spec": "Especificación de algoritmo"
     },
     "kindHints": {
       "custom_lab": "Una pequeña página interactiva que puede combinar diagramas, controles, animación y un algoritmo en marcha.",
@@ -517,6 +558,22 @@
         "Sé más estricto con la estadística",
         "Propón una solución para cada debilidad"
       ]
+    },
+    "buildFailed": "No se pudo crear el artefacto",
+    "stubTitle": "Este artículo aún no tiene PDF",
+    "missingTitle": "Artefacto no encontrado",
+    "chartData": "Datos del gráfico",
+    "chartItem": "Elemento",
+    "spec": {
+      "problem": "Planteamiento del problema",
+      "equations": "Ecuaciones clave",
+      "hyperparameters": "Hiperparámetros",
+      "parameter": "Parámetro",
+      "value": "Valor",
+      "note": "Nota",
+      "steps": "Pasos del algoritmo",
+      "skeleton": "Esqueleto en Python",
+      "checks": "Comprobaciones"
     }
   },
   "multiStudio": {
@@ -563,7 +620,6 @@
     },
     "names": {
       "flow": "Diagrama",
-      "chart": "Gráfico",
       "anim": "Animación"
     },
     "invalid": "No se pudo mostrar esta visualización. Ver su código",
@@ -617,7 +673,8 @@
     "stopped": "Detenido",
     "stoppedEarly": "Detenido antes de recibir una respuesta.",
     "send": "Enviar",
-    "suggestQuestions": "Sugerir preguntas"
+    "suggestQuestions": "Sugerir preguntas",
+    "conversation": "Conversación"
   },
   "settings": {
     "title": "Ajustes",
@@ -759,7 +816,7 @@
       }
     },
     "operations": {
-      "algorithm_spec": "Especificación de algoritmo (Paper → Código)",
+      "algorithm_spec": "Especificación de algoritmo",
       "algorithm_trace": "Traza del algoritmo",
       "architecture_flow": "Arquitectura",
       "auto_group": "Agrupar por tema",
@@ -807,7 +864,7 @@
     "monthlyBudget": "Presupuesto mensual ($ USD)",
     "monthlyBudgetHint": "Folia te avisa a partir del 80 % de esta cantidad. No detiene las llamadas.",
     "noBudgetLimit": "Sin límite",
-    "mcpCounts": "{{tools}} herramientas · {{resources}} recursos · {{prompts}} plantillas",
+    "mcpCounts": "{{tools}} herramientas, {{resources}} recursos y {{prompts}} plantillas",
     "agentSecurity": {
       "title": "Seguridad de agentes",
       "requireMcpToken": "Exigir token bearer para Streamable HTTP (/mcp)",
@@ -815,13 +872,28 @@
     },
     "agentTokens": {
       "title": "Tokens de agente con permisos",
-      "namePlaceholder": "Nombre del token (ej. Claude Code)",
-      "dailyBudget": "Límite diario en USD",
+      "namePlaceholder": "Claude Code del portátil",
+      "dailyBudget": "Presupuesto diario (USD)",
       "create": "Crear token",
       "copyOnce": "Copia este token ahora; no volverá a mostrarse.",
       "revoked": "Revocado",
-      "revoke": "Revocar"
-    }
+      "name": "Nombre",
+      "scopes": "Qué puede hacer",
+      "scopeNames": {
+        "read": "Leer la biblioteca",
+        "discover": "Buscar artículos",
+        "write": "Modificar la biblioteca",
+        "spend_llm": "Gastar en modelos de IA"
+      },
+      "perDay": "Hasta {{cost}} al día",
+      "revokeNamed": "Revocar {{name}}",
+      "confirmRevoke": "¿Revocar?"
+    },
+    "engine": "Motor",
+    "address": "Dirección",
+    "provider": "Proveedor",
+    "mcpTransport": "Tipo de conexión",
+    "mcpConfig": "Configuración del cliente"
   },
   "agents": {
     "title": "Centro de Agentes",
@@ -838,11 +910,11 @@
     "project": "Proyecto",
     "paper": "Artículo",
     "selectPaper": "Selecciona un artículo…",
-    "budgetCap": "Límite USD de la ejecución",
-    "requireApproval": "Pausar para aprobación",
-    "goalPlaceholder": "Describe el objetivo de investigación o afirmación a verificar…",
+    "budgetCap": "Límite de gasto (USD)",
+    "requireApproval": "Preguntarme antes de importar o escribir",
+    "goalPlaceholder": "Por ejemplo: ¿reduce la recuperación las alucinaciones en documentos largos?",
     "startRun": "Iniciar ejecución",
-    "noRuns": "Aún no hay ejecuciones autónomas. Lanza una arriba o desde MCP, CLI o A2A.",
+    "noRuns": "Escribe un objetivo arriba e inicia una. Las que se lancen por MCP, CLI o A2A también aparecerán aquí.",
     "approve": "Aprobar",
     "cancel": "Cancelar",
     "kinds": {
@@ -850,7 +922,7 @@
       "batch_ingest": "Ingesta en lote",
       "paper_deep_analysis": "Análisis profundo",
       "sota_synthesis": "Síntesis SOTA",
-      "algorithm_spec": "Especificación de algoritmo (Paper → Código)",
+      "algorithm_spec": "Especificación de algoritmo (artículo a código)",
       "claim_verification": "Verificación de afirmación",
       "watcher_sweep": "Ronda de vigilante"
     },
@@ -862,27 +934,64 @@
       "failed": "Fallida",
       "cancelled": "Cancelada"
     },
-    "noReviews": "Todo al día: no hay contribuciones de agentes pendientes de revisión.",
+    "noReviews": "Cuando un agente añada un bloque o un artefacto a uno de tus artículos, esperará aquí hasta que lo aceptes.",
     "livingBlock": "Bloque en Living Paper",
     "studioArtifact": "Artefacto de Studio",
     "addedBy": "Añadido por {{actor}}",
     "accept": "Aceptar",
     "discard": "Descartar",
-    "watcherName": "Nombre del vigilante",
-    "watcherQuery": "Tema o palabras clave a vigilar",
-    "intervalHours": "Intervalo (horas)",
-    "autoImport": "Autoimportar",
-    "noWatchers": "Aún no hay vigilantes de literatura configurados.",
+    "watcherName": "Nombre",
+    "watcherQuery": "Tema o palabras clave",
+    "intervalHours": "Cada (horas)",
+    "autoImport": "Importar automáticamente los artículos nuevos en abierto",
+    "noWatchers": "Un vigilante repite una búsqueda cada cierto tiempo y te dice qué artículos son nuevos.",
     "everyHours": "Cada {{hours}} h",
     "lastRun": "Última ejecución",
-    "watcherFound": "{{count}} nuevo(s) candidato(s) en la última ronda.",
     "runNow": "Ejecutar ahora",
-    "noAudit": "Aún no se han registrado acciones de agentes.",
+    "noAudit": "Aquí se lista cada acción que un agente realiza en Folia.",
     "auditCols": {
       "time": "Hora",
       "actor": "Actor",
       "action": "Acción",
       "summary": "Resumen"
-    }
+    },
+    "goal": "Objetivo",
+    "noRunsTitle": "Aún no hay ejecuciones",
+    "noReviewsTitle": "Nada que revisar",
+    "noWatchersTitle": "Aún no hay vigilantes",
+    "noAuditTitle": "Aún no hay actividad",
+    "spentOf": "{{spent}} de {{limit}}",
+    "createWatcher": "Crear vigilante",
+    "watcherQueryPlaceholder": "Por ejemplo: atención dispersa para contexto largo",
+    "watcherFound_one": "{{count}} artículo nuevo en la última ronda",
+    "watcherFound_other": "{{count}} artículos nuevos en la última ronda",
+    "verdict": {
+      "supported": "Respaldada",
+      "partially_supported": "Respaldada en parte",
+      "contradicted": "Contradicha",
+      "insufficient_evidence": "Evidencia insuficiente"
+    },
+    "outcome": {
+      "evidence": "Evidencia",
+      "page": "p. {{page}}",
+      "candidates_one": "{{count}} artículo encontrado",
+      "candidates_other": "{{count}} artículos encontrados",
+      "inLibrary": "En tu biblioteca",
+      "more_one": "y {{count}} más",
+      "more_other": "y {{count}} más",
+      "imported_one": "{{count}} artículo importado",
+      "imported_other": "{{count}} artículos importados",
+      "skipped_one": "{{count}} no se pudo importar",
+      "skipped_other": "{{count}} no se pudieron importar",
+      "openArtifact": "Abrir en Studio",
+      "raw": "Datos sin procesar",
+      "steps": "Pasos",
+      "nothingYet": "Todavía no hay nada que mostrar.",
+      "candidates_many": "{{count}} artículos encontrados",
+      "more_many": "y {{count}} más",
+      "imported_many": "{{count}} artículos importados",
+      "skipped_many": "{{count}} no se pudieron importar"
+    },
+    "watcherFound_many": "{{count}} artículos nuevos en la última ronda"
   }
 }

@@ -29,7 +29,7 @@ export const Meter: React.FC<{ label: string; value: string; ratio: number; clas
     <div className={className}>
       <div className="flex items-baseline justify-between gap-4 text-xs">
         <span className="shrink-0 text-ink-2">{label}</span>
-        <span className={`min-w-0 truncate tabular-nums ${TEXT[tone]}`} title={value}>
+        <span className={`min-w-0 truncate tabular-nums ${TEXT[tone]}`} data-tip={value}>
           {value}
         </span>
       </div>
@@ -168,7 +168,8 @@ export const ProviderUsage: React.FC<{
                       <div key={bucket} className="flex gap-1.5 whitespace-nowrap">
                         <dt className="text-ink-3">{t(`settings.usageStats.windows.${name}`)}</dt>
                         <dd className="text-ink-2">
-                          {formatTokens(w?.tokens || 0, locale)} · {formatCost(w?.estimated_cost_usd || 0, locale, true)}
+                          {formatTokens(w?.tokens || 0, locale)}{' '}
+                          <span className="text-ink-3">({formatCost(w?.estimated_cost_usd || 0, locale, true)})</span>
                         </dd>
                       </div>
                     );

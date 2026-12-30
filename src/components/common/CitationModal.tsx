@@ -68,7 +68,8 @@ export const CitationModal: React.FC = () => {
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 pb-5 pt-1">
         <Segmented label={t('library.cite')} value={format} options={FORMATS} onChange={setFormat} />
         <pre
-          className={`max-h-72 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-line-strong pl-4 leading-relaxed ${
+          tabIndex={0}
+          className={`max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-rail p-4 leading-relaxed ${
             isProse ? 'font-sans text-sm' : 'font-mono text-[12.5px]'
           }`}
         >

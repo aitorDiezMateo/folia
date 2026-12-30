@@ -17,7 +17,8 @@ import type {
   SkimmingLayers,
   TokenBudgetMode,
 } from '../../types/folia';
-import { Button, IconButton, ResizeHandle, Segmented, Spinner } from '../common/ui';
+import { scrollMotion } from '../../services/platform';
+import { Button, IconButton, ResizeHandle, Segmented, SkeletonLines } from '../common/ui';
 import { CopilotPanel } from '../copilot/CopilotPanel';
 import { Explorer } from './Explorer';
 import { LivingPaperView } from './LivingPaperView';
@@ -201,7 +202,7 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
   const selectSection = (sec: PaperSection) => {
     if (viewMode !== 'living') jumpToPdfPage(sec.page_start);
     setActiveSectionKey(sec.section_key);
-    document.getElementById(`living-${sec.section_key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(`living-${sec.section_key}`)?.scrollIntoView({ behavior: scrollMotion(), block: 'start' });
   };
 
   const deleteHighlight = async (id: string) => {
@@ -219,7 +220,7 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
-      <header className="grid h-[42px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-line px-2">
+      <div role="group" aria-label={t('reader.toolbar')} className="grid h-[42px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-line px-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <IconButton
             label={t('reader.toggleExplorer')}
@@ -229,7 +230,7 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
           >
             <PanelLeft className="size-4" />
           </IconButton>
-          <h1 className="truncate text-[13px] text-ink-2" title={paper.title}>
+          <h1 className="truncate text-[13px] text-ink-2" data-tip={paper.title}>
             {paper.title}
           </h1>
         </div>
@@ -247,8 +248,8 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
         />
 
         <div className="flex items-center justify-end gap-1">
-          <Button className="h-7" icon={<Quote className="size-3.5" />} onClick={() => setCitationPaper(paper)}>
-            <span className="hidden @3xl:inline">{t('library.cite')}</span>
+          <Button size="sm" icon={<Quote className="size-3.5" />} onClick={() => setCitationPaper(paper)}>
+            <span className="sr-only @3xl:not-sr-only">{t('library.cite')}</span>
           </Button>
           <IconButton
             label={t('reader.toggleCopilot')}
@@ -259,13 +260,14 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
             <PanelRight className="size-4" />
           </IconButton>
         </div>
-      </header>
+      </div>
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {showExplorer && (
           <aside
+            aria-label={t('reader.explorer')}
             className={`w-[244px] shrink-0 border-r border-line bg-rail ${
-              floatExplorer ? 'absolute inset-y-0 left-0 z-20 shadow-float' : ''
+              floatExplorer ? 'fade-in absolute inset-y-0 left-0 z-panel shadow-float' : ''
             }`}
           >
             <Explorer
@@ -304,6 +306,7 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
           {viewMode === 'split' && (
             <ResizeHandle
               label={t('reader.resizeSplit')}
+              value={((splitRatio - 0.28) / 0.44) * 100}
               onDrag={(dx) => {
                 const total = stageRef.current?.clientWidth || 1;
                 setSplitRatio((r) => clamp(r + dx / total, 0.28, 0.72));
@@ -331,8 +334,8 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
             <div hidden={viewMode !== 'studio'} className="h-full min-w-0 flex-1">
               <Suspense
                 fallback={
-                  <div className="flex h-full items-center justify-center">
-                    <Spinner className="size-5" />
+                  <div className="mx-auto max-w-3xl px-8 pt-10">
+                    <SkeletonLines lines={6} />
                   </div>
                 }
               >
@@ -353,15 +356,17 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
         {showCopilot && !floatCopilot && (
           <ResizeHandle
             label={t('reader.resizeCopilot')}
+            value={((Math.min(copilotWidth, maxCopilot) - 300) / Math.max(1, maxCopilot - 300)) * 100}
             onDrag={(dx) =>
               setCopilotWidth(clamp(useFoliaStore.getState().copilotWidth - dx, 300, maxCopilot))
             }
           />
         )}
         <aside
+          aria-label="Copilot"
           hidden={!showCopilot}
           style={{ width: Math.min(copilotWidth, maxCopilot) }}
-          className={`shrink-0 bg-rail ${floatCopilot ? 'absolute inset-y-0 right-0 z-30 max-w-full border-l border-line shadow-float' : ''}`}
+          className={`shrink-0 bg-rail ${floatCopilot ? 'fade-in absolute inset-y-0 right-0 z-panel max-w-full shadow-float' : ''}`}
         >
           <CopilotPanel
             paper={paper}

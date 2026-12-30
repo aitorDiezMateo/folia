@@ -7,7 +7,7 @@ import { useFoliaStore } from '../../stores/useFoliaStore';
 import { formatCost, formatTokens } from '../../services/usage';
 import type { UsageSummary } from '../../types/folia';
 import { Meter, ProviderUsage } from './ProviderUsage';
-import { Button, ConfirmDelete, IconButton, Segmented, SkeletonLines } from './ui';
+import { Button, ConfirmDelete, ErrorNotice, IconButton, Segmented, SkeletonLines } from './ui';
 
 type WindowKey = '1h' | '5h' | '24h' | '7d' | '30d';
 
@@ -35,7 +35,8 @@ interface UsageTableProps {
 const UsageTable: React.FC<UsageTableProps> = ({ title, columns, rows }) => (
   <section className="pt-6">
     <h3 className="text-[13px] font-medium">{title}</h3>
-    <table className="mt-1.5 w-full table-fixed text-xs tabular-nums">
+    <div role="region" aria-label={title} tabIndex={0} className="mt-1.5 overflow-x-auto">
+    <table className="w-full min-w-[29rem] table-fixed text-xs tabular-nums">
       <thead>
         <tr className="border-b border-line text-ink-3">
           {columns.map((column, i) => (
@@ -52,7 +53,7 @@ const UsageTable: React.FC<UsageTableProps> = ({ title, columns, rows }) => (
       <tbody>
         {rows.map((row) => (
           <tr key={row.key} className="border-b border-line last:border-0">
-            <th scope="row" title={row.hint || row.name} className="truncate py-2 text-left font-normal">
+            <th scope="row" data-tip={row.hint || row.name} className="truncate py-2 text-left font-normal">
               {row.name}
             </th>
             {row.cells.map((cell, i) => (
@@ -64,6 +65,7 @@ const UsageTable: React.FC<UsageTableProps> = ({ title, columns, rows }) => (
         ))}
       </tbody>
     </table>
+    </div>
   </section>
 );
 
@@ -112,7 +114,7 @@ export const UsagePanel: React.FC<{ budget: number }> = ({ budget }) => {
   const locale = i18n.language;
   const exact = new Intl.NumberFormat(locale);
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
-  const tokens = (n: number) => <span title={exact.format(n)}>{formatTokens(n, locale)}</span>;
+  const tokens = (n: number) => <span data-tip={exact.format(n)}>{formatTokens(n, locale)}</span>;
   const cost = (n: number) => formatCost(n, locale);
 
   const totals = usage?.totals;
@@ -138,7 +140,7 @@ export const UsagePanel: React.FC<{ budget: number }> = ({ budget }) => {
 
   return (
     <div className="py-3.5" aria-busy={busy}>
-      <div className="flex min-h-7 items-center justify-between gap-3">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-3">
         <Segmented<WindowKey>
           label={t('settings.usageStats.window')}
           value={range}
@@ -163,12 +165,15 @@ export const UsagePanel: React.FC<{ budget: number }> = ({ budget }) => {
       </div>
 
       {failed && (
-        <p className="py-3 text-[13px] text-ink-2">
-          {t('settings.usageStats.failed')}{' '}
-          <Button variant="link" onClick={() => void load()}>
-            {t('app.retry')}
-          </Button>
-        </p>
+        <ErrorNotice
+          className="mt-3"
+          title={t('settings.usageStats.failed')}
+          action={
+            <Button size="sm" variant="outline" onClick={() => void load()}>
+              {t('app.retry')}
+            </Button>
+          }
+        />
       )}
 
       {monthCost != null && budget > 0 && (
@@ -193,9 +198,9 @@ export const UsagePanel: React.FC<{ budget: number }> = ({ budget }) => {
               {recorded || range !== '30d' ? t('settings.usageStats.emptyWindow') : t('settings.usageStats.empty')}
             </p>
           ) : (
-            <dl className="mt-3 grid grid-cols-[1.4fr_1fr_1fr_0.7fr] divide-x divide-line border-y border-line py-3">
+            <dl className="mt-3 grid grid-cols-2 gap-y-4 divide-line border-y border-line py-3 sm:grid-cols-[1.4fr_1fr_1fr_0.7fr] sm:divide-x">
               {stats.map(([label, value]) => (
-                <div key={label} className="min-w-0 px-3.5 first:pl-0 last:pr-0">
+                <div key={label} className="min-w-0 sm:px-3.5 sm:first:pl-0 sm:last:pr-0">
                   <dt className="text-xs text-ink-3">{label}</dt>
                   <dd className="mt-1 whitespace-nowrap text-[17px] font-semibold tabular-nums tracking-[-0.01em]">
                     {value}

@@ -48,7 +48,7 @@ export const InlineVisualCard: React.FC<InlineVisualCardProps> = ({ slot, entry,
           )}
           <Button
             variant="link"
-            className="h-7 text-xs"
+            size="sm"
             onClick={() =>
               openStudio(slot.kind, {
                 topic: slot.kind === 'micro_sim' ? slot.topic || '' : undefined,

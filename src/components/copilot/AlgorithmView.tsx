@@ -94,7 +94,7 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
   return (
     <div className={inline ? '' : 'flex h-full min-h-0 flex-col'}>
       <div className={inline ? '' : 'min-h-0 flex-1 overflow-y-auto'}>
-        <div className={inline ? 'pb-2' : 'mx-auto max-w-6xl px-8 py-8 @4xl:px-12'}>
+        <div className={inline ? 'pb-2' : 'mx-auto max-w-6xl px-5 py-7 @2xl:px-8 @4xl:px-12'}>
           {!inline && <h2 className="text-lg font-semibold leading-snug">{data.title}</h2>}
           <p className="mt-1.5 text-sm text-ink-2">
             {t('studio.toyInput')} <code className="font-mono text-[13px] text-ink">{data.toy_input}</code>
@@ -118,7 +118,7 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
                     <button
                       type="button"
                       onClick={() => handleLineClick(lineNum)}
-                      title={t('studio.clickToInspect')}
+                      data-tip={t('studio.clickToInspect')}
                       className={`group flex w-full cursor-pointer items-baseline gap-4 rounded px-3 py-1.5 text-left transition-colors ${
                         active
                           ? 'bg-accent-soft text-ink ring-1 ring-accent/40'
@@ -132,12 +132,12 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
                       {matching.length > 0 && (
                         <span
                           className={`shrink-0 font-sans text-[11px] tabular-nums ${
-                            active ? 'text-accent' : 'text-ink-3 opacity-0 transition-opacity group-hover:opacity-100'
+                            active ? 'text-accent' : 'reveal text-ink-3'
                           }`}
                         >
                           {matching.length === 1
                             ? t('studio.iteration', { step: data.iterations[matching[0]].step })
-                            : matching.map((idx) => `#${data.iterations[idx].step}`).join(' · ')}
+                            : matching.map((idx) => `#${data.iterations[idx].step}`).join(', ')}
                         </span>
                       )}
                     </button>
@@ -146,8 +146,8 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
               })}
             </ol>
             <div>
-              <h3 className="border-b border-line-strong pb-2 text-[13px] text-ink-3">{t('studio.variables')}</h3>
-              <dl className="font-mono text-[13px]">
+              <h3 className="border-b border-line-strong pb-2 text-[13px] font-medium text-ink-2">{t('studio.variables')}</h3>
+              <ul className="font-mono text-[13px]">
                 {Object.entries(current?.variables || {}).map(([name, value]) => {
                   const changed = previous && show(previous.variables?.[name]) !== show(value);
                   const open = selectedVar === name;
@@ -157,29 +157,31 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
                         .map((it) => ({ step: it.step, val: show(it.variables[name]) }))
                     : [];
                   return (
-                    <div key={name} className="border-b border-line">
+                    <li key={name} className="border-b border-line last:border-0">
                       <button
                         type="button"
                         onClick={() => setSelectedVar((prev) => (prev === name ? null : name))}
-                        title={t('studio.clickToInspect')}
+                        aria-expanded={open}
+                        data-tip={t('studio.clickToInspect')}
                         className="flex w-full cursor-pointer justify-between gap-6 rounded-sm px-1.5 py-2 text-left transition-colors hover:bg-hover"
                       >
-                        <dt className="text-ink-2">{name}</dt>
-                        <dd className={`break-all text-right ${changed ? 'font-medium text-accent' : ''}`}>
+                        <span className="text-ink-2">{name}</span>
+                        <span className={`break-all text-right ${changed ? 'font-medium text-accent' : ''}`}>
                           {show(value)}
-                        </dd>
+                        </span>
                       </button>
                       {open && (
-                        <div className="mb-2.5 mt-0.5 rounded-md bg-elevated px-3 py-2 font-sans text-xs text-ink-2">
+                        <div className="fade-in mb-2.5 mt-0.5 rounded-md bg-rail px-3 py-2 font-sans text-xs text-ink-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-ink-3">{t('studio.stepHistory')}</span>
-                            <button
-                              type="button"
+                            <span className="font-medium">{t('studio.stepHistory')}</span>
+                            <Button
+                              variant="link"
+                              size="sm"
+                              icon={<Sparkles className="size-3" />}
                               onClick={() => askAboutVariable(name)}
-                              className="inline-flex items-center gap-1 text-accent hover:underline"
                             >
-                              <Sparkles className="size-3" /> {t('studio.askCopilot')}
-                            </button>
+                              {t('studio.askCopilot')}
+                            </Button>
                           </div>
                           <ul className="mt-1.5 space-y-1 font-mono text-[12px]">
                             {history.map((h) => (
@@ -191,10 +193,10 @@ export const AlgorithmView: React.FC<{ data: AlgorithmTraceData; lang: LanguageC
                           </ul>
                         </div>
                       )}
-                    </div>
+                    </li>
                   );
                 })}
-              </dl>
+              </ul>
             </div>
           </div>
         </div>

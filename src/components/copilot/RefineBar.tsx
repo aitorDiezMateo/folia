@@ -47,8 +47,9 @@ export const RefineBar: React.FC<{
           <button
             type="submit"
             aria-label={t('studio.refine')}
-            title={`${t('studio.refine')} (Enter)`}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-solid text-white hover:brightness-110"
+            data-tip={t('studio.refine')}
+            data-tip-keys="Enter"
+            className="press flex size-7 shrink-0 items-center justify-center rounded-md bg-accent-solid text-white transition-[filter,transform] hover:brightness-110"
           >
             <ArrowUp className="size-3.5" />
           </button>
@@ -61,7 +62,7 @@ export const RefineBar: React.FC<{
               key={chip}
               type="button"
               disabled={busy}
-              title={chip}
+              data-tip={chip}
               onClick={() => void submit(chip)}
               className="h-7 max-w-60 shrink-0 truncate rounded-md px-2 text-xs text-ink-2 transition-colors hover:enabled:bg-hover hover:enabled:text-ink disabled:opacity-45"
             >

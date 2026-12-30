@@ -9,7 +9,7 @@ export const AttachPdfButton: React.FC<{ paperId: string }> = ({ paperId }) => {
   const attachPdf = useFoliaStore((s) => s.attachPdf);
   const [busy, setBusy] = useState(false);
   return (
-    <label className="inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline has-focus-visible:underline">
+    <label className="relative inline-flex shrink-0 items-center gap-1 rounded-sm font-medium text-accent hover:underline has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
       {busy ? <Loader2 className="size-3 animate-spin" /> : <Paperclip className="size-3" />}
       {t('library.attachPdf')}
       <input

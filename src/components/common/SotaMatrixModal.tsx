@@ -5,7 +5,7 @@ import { api, shareInflight } from '../../services/api';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { SotaMatrixData } from '../../types/folia';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { Button, Modal, Segmented, SkeletonLines } from './ui';
+import { Button, ErrorNotice, Modal, Segmented, SkeletonLines } from './ui';
 
 type MatrixTab = 'table' | 'markdown' | 'latex';
 
@@ -63,9 +63,11 @@ const SotaMatrix: React.FC = () => {
       closeLabel={t('app.close')}
       onClose={() => setSotaModalOpen(false)}
       actions={
-        <Button icon={<RefreshCw className="size-3.5" />} busy={loading} onClick={() => void load()}>
-          {t('reader.regenerate')}
-        </Button>
+        !error && (
+          <Button size="sm" icon={<RefreshCw className="size-3.5" />} busy={loading} onClick={() => void load()}>
+            {t('reader.regenerate')}
+          </Button>
+        )
       }
     >
       {data && !loading && !error && (
@@ -81,7 +83,7 @@ const SotaMatrix: React.FC = () => {
             ]}
           />
           <Button
-            className="h-7"
+            size="sm"
             icon={copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
             onClick={() => void copySource()}
           >
@@ -92,20 +94,31 @@ const SotaMatrix: React.FC = () => {
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-7">
         {loading ? (
           <div className="space-y-6 py-4">
-            <p className="text-[13px] text-ink-2">{t('sota.loading')}</p>
+            <p role="status" className="text-[13px] text-ink-2">
+              {t('sota.loading')}
+            </p>
             <SkeletonLines lines={6} />
           </div>
         ) : error ? (
-          <p className="py-10 text-center text-sm text-ink-2">{error}</p>
+          <ErrorNotice
+            className="my-4"
+            title={t('sota.failed')}
+            message={error}
+            action={
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                {t('app.retry')}
+              </Button>
+            }
+          />
         ) : data ? (
           <>
             {tab === 'table' ? (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" aria-label={t('sota.title')} className="overflow-x-auto">
                 <table className="w-full min-w-[720px] border-collapse text-[13px] leading-relaxed">
                   <thead>
                     <tr>
                       {data.columns.map((c, i) => (
-                        <th key={i} className="border-b border-line-strong py-2.5 pr-5 text-left align-bottom font-semibold">
+                        <th key={i} scope="col" className="border-b border-line-strong py-2.5 pr-5 text-left align-bottom font-semibold">
                           {c}
                         </th>
                       ))}
@@ -125,13 +138,13 @@ const SotaMatrix: React.FC = () => {
                 </table>
               </div>
             ) : (
-              <pre className="mt-4 overflow-x-auto rounded-lg bg-rail p-4 font-mono text-xs leading-relaxed">
+              <pre tabIndex={0} className="mt-4 overflow-x-auto rounded-lg bg-rail p-4 font-mono text-xs leading-relaxed">
                 {tab === 'latex' ? data.latex_table : data.markdown_table}
               </pre>
             )}
             {data.synthesis && (
-              <section className="mt-6 border-l-2 border-accent/50 pl-5">
-                <h3 className="mb-1.5 text-[13px] font-semibold">{t('sota.takeaway')}</h3>
+              <section className="mt-7 border-t border-line-strong pt-5">
+                <h3 className="mb-1.5 text-sm font-semibold">{t('sota.takeaway')}</h3>
                 <MarkdownRenderer content={data.synthesis} className="!max-w-[78ch] !text-[14.5px] !leading-[1.7]" />
               </section>
             )}

@@ -5,11 +5,11 @@ import { exportArtifact, exportFormats, type ExportFormat } from '../../services
 import { isBackMatter } from '../../services/paper';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type { PaperSection, StudioArtifact, StudioArtifactKind } from '../../types/folia';
-import { Button, ConfirmDelete, IconButton, MenuItem, Popover, SkeletonLines, Spinner } from '../common/ui';
+import { Button, ConfirmDelete, ErrorNotice, IconButton, MenuItem, Popover, SkeletonLines, Spinner } from '../common/ui';
 import { stripTab } from './stripTab';
 import type { ArtifactJob } from './useArtifacts';
 
-/** Saved artifacts and running builds, as tabs. */
+/** Saved artifacts and running builds, after the presets in the strip. */
 export const ArtifactPills: React.FC<{
   artifacts: StudioArtifact[];
   jobs: ArtifactJob[];
@@ -24,9 +24,8 @@ export const ArtifactPills: React.FC<{
         <button
           key={job.id}
           type="button"
-          role="tab"
-          aria-selected={activeId === job.id}
-          title={job.prompt || undefined}
+          aria-pressed={activeId === job.id}
+          data-tip={job.prompt || undefined}
           onClick={() => onSelect(job.id)}
           className={`${stripTab(activeId === job.id)} inline-flex items-center gap-1.5 px-2.5`}
         >
@@ -41,9 +40,8 @@ export const ArtifactPills: React.FC<{
           <div key={artifact.id} className={`${stripTab(active)} group flex items-center pr-0.5`}>
             <button
               type="button"
-              role="tab"
-              aria-selected={active}
-              title={title}
+              aria-pressed={active}
+              data-tip={title}
               onClick={() => onSelect(artifact.id)}
               className="flex h-full items-center gap-1.5 pl-2.5"
             >
@@ -56,7 +54,7 @@ export const ArtifactPills: React.FC<{
               label={t('studio.deleteArtifact', { title })}
               confirmLabel={t('library.confirmDelete')}
               icon={<X className="size-3" />}
-              className="size-5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+              className="reveal size-5"
               onConfirm={() => onDelete(artifact)}
             />
           </div>
@@ -72,7 +70,7 @@ export const NewArtifactButton: React.FC<{ active: boolean; onClick: () => void 
     <button
       type="button"
       aria-pressed={active}
-      title={t('studio.newArtifact')}
+      data-tip={t('studio.newArtifact')}
       onClick={onClick}
       className={`${stripTab(active)} inline-flex items-center gap-1 px-2 ${active ? '' : '!text-accent'}`}
     >
@@ -108,9 +106,9 @@ export const VersionSwitcher: React.FC<{
           <button
             type="button"
             aria-expanded={open}
-            title={t('studio.versions')}
+            data-tip={t('studio.versions')}
             onClick={toggle}
-            className="flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs tabular-nums text-ink-2 hover:bg-hover hover:text-ink"
+            className="flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs tabular-nums text-ink-2 transition-colors hover:bg-hover hover:text-ink"
           >
             v{versions[at].version}
             <ChevronDown className="size-3" />
@@ -245,24 +243,22 @@ export const JobStatus: React.FC<{ job: ArtifactJob; onRetry: () => void; onEdit
 }) => {
   const { t } = useTranslation();
   return (
-    <div className="mx-auto w-full max-w-3xl px-8 pt-10" aria-busy={!job.error}>
+    <div className="mx-auto w-full max-w-3xl px-5 pt-8 @2xl:px-8 @2xl:pt-10" aria-busy={!job.error}>
       {job.prompt && (
-        <p className="mb-6 line-clamp-4 border-l-2 border-line-strong pl-4 text-[13.5px] leading-relaxed text-ink-2">
+        <p className="mb-6 line-clamp-4 rounded-lg bg-rail px-4 py-3 text-[13.5px] leading-relaxed text-ink-2">
           {job.prompt}
         </p>
       )}
       {job.error ? (
-        <div role="alert">
-          <p className="text-sm text-bad">{job.error}</p>
-          <div className="mt-3 flex gap-4">
-            <Button variant="link" onClick={onRetry}>
+        <>
+          <ErrorNotice title={t('studio.buildFailed')} message={job.error} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="outline" onClick={onRetry}>
               {t('app.retry')}
             </Button>
-            <Button variant="link" onClick={onEdit}>
-              {t('studio.editRequest')}
-            </Button>
+            <Button onClick={onEdit}>{t('studio.editRequest')}</Button>
           </div>
-        </div>
+        </>
       ) : (
         <div role="status">
           <p className="mb-6 text-sm text-ink-2">{t(`studio.loading.${job.kind}`)}</p>

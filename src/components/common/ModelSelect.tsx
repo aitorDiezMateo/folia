@@ -14,7 +14,7 @@ export const CatalogSource: React.FC<{ entry?: ProviderCatalogEntry }> = ({ entr
   const live = entry.source === 'live';
   return (
     <span
-      title={entry.error || undefined}
+      data-tip={entry.error || undefined}
       className="ml-2 inline-flex items-center gap-1.5 text-xs font-normal text-ink-3"
     >
       {live && <span className="size-1.5 rounded-full bg-ok" />}

@@ -29,9 +29,9 @@ export const Stepper: React.FC<{ player: Player; steps: StepText[]; inline?: boo
         <button
           type="button"
           aria-label={playing ? t('studio.pause') : t('studio.play')}
-          title={playing ? t('studio.pause') : t('studio.play')}
+          data-tip={playing ? t('studio.pause') : t('studio.play')}
           onClick={toggle}
-          className="mx-1 flex size-8 items-center justify-center rounded-full bg-accent-solid text-white hover:brightness-110"
+          className="press mx-1 flex size-8 items-center justify-center rounded-md bg-accent-solid text-white transition-[filter,transform] hover:brightness-110"
         >
           {playing ? <Pause className="size-3.5 fill-current" /> : <Play className="ml-0.5 size-3.5 fill-current" />}
         </button>

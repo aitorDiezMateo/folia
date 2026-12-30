@@ -22,7 +22,8 @@ import type {
 } from '../../types/folia';
 import { AttachPdfButton } from '../common/AttachPdfButton';
 import { ErrorBoundary } from '../common/ErrorBoundary';
-import { Button, IconButton, Segmented, SkeletonLines } from '../common/ui';
+import { FIELD } from '../common/field';
+import { Button, EmptyState, ErrorNotice, Field, IconButton, Segmented, SkeletonLines } from '../common/ui';
 import { ArtifactBody } from './ArtifactBody';
 import { ArtifactComposer, type ComposerRequest } from './ArtifactComposer';
 import { ArtifactPills, ExportMenu, JobStatus, NewArtifactButton, PinMenu, VersionSwitcher } from './ArtifactControls';
@@ -262,7 +263,7 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!inStudio) return;
-    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    tabsRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [studioTab, studioView, inStudio]);
 
   const refining = library.busy.has(artifact ? artifact.id : presetKey);
@@ -271,7 +272,7 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
     <div ref={canvasRef} key={shown.key} className={`min-h-0 flex-1 ${refining || (loading && !artifact) ? 'opacity-60' : ''}`}>
       <ErrorBoundary
         resetKey={shown.data}
-        fallback={<p className="px-8 pt-16 text-center text-sm text-ink-2">{t('visual.failed')}</p>}
+        fallback={<ErrorNotice className="mx-5 mt-8 max-w-2xl @2xl:mx-8" title={t('visual.failed')} />}
       >
         <ArtifactBody kind={shown.kind} data={shown.data} lang={lang} paper={paper} onJumpToPage={onJumpToPage} />
       </ErrorBoundary>
@@ -283,15 +284,15 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-3">
         <div
           ref={tabsRef}
-          role="tablist"
+          role="group"
+          aria-label={t('reader.studio')}
           className="no-scrollbar flex min-w-0 flex-1 scroll-px-7 gap-0.5 overflow-x-auto overflow-y-hidden pr-7 [mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]"
         >
           {TABS.map((tab) => (
             <button
               key={tab}
               type="button"
-              role="tab"
-              aria-selected={studioView === null && studioTab === tab}
+              aria-pressed={studioView === null && studioTab === tab}
               onClick={() => setStudioTab(tab)}
               className={`${stripTab(studioView === null && studioTab === tab)} px-2.5`}
             >
@@ -344,19 +345,22 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
       </div>
 
       {isLocalOutput(shown?.data.generated_by) && (
-        <p className="shrink-0 border-b border-line px-6 py-2 text-[13px] text-ink-2">
+        <p className="shrink-0 border-b border-line px-5 py-2 text-[13px] text-ink-2">
           {t('studio.withoutAi')}{' '}
-          <button type="button" className="text-accent hover:underline" onClick={() => setSettingsOpen(true)}>
+          <Button variant="link" onClick={() => setSettingsOpen(true)}>
             {t('reader.checkProviders')}
-          </button>
+          </Button>
         </p>
       )}
 
       {stub ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center text-sm text-ink-2">
-          <p className="max-w-[46ch] leading-relaxed">{t('studio.stub')}</p>
-          <AttachPdfButton paperId={paper.id} />
-        </div>
+        <EmptyState
+          className="mx-auto w-full max-w-3xl px-5 pt-14 @2xl:px-8"
+          title={t('studio.stubTitle')}
+          actions={<AttachPdfButton paperId={paper.id} />}
+        >
+          {t('studio.stub')}
+        </EmptyState>
       ) : (
         <>
           <div hidden={!composing} className="min-h-0 flex-1 overflow-y-auto">
@@ -386,9 +390,11 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
                     }}
                   />
                 ) : library.loaded ? (
-                  <p className="px-8 pt-16 text-center text-sm text-ink-2">{t('studio.missingArtifact')}</p>
+                  <EmptyState className="mx-auto w-full max-w-3xl px-5 @2xl:px-8" title={t('studio.missingTitle')}>
+                    {t('studio.missingArtifact')}
+                  </EmptyState>
                 ) : (
-                  <SkeletonLines lines={6} className="mx-auto w-full max-w-3xl px-8 pt-10" />
+                  <SkeletonLines lines={6} className="mx-auto w-full max-w-3xl px-5 pt-10 @2xl:px-8" />
                 ))}
             </div>
           )}
@@ -400,16 +406,19 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
                     e.preventDefault();
                     void run('table_chart');
                   }}
-                  className="mx-auto w-full max-w-5xl shrink-0 px-8 pb-1 pt-7 @4xl:px-12"
+                  className="mx-auto w-full max-w-5xl shrink-0 px-5 pb-1 pt-7 @2xl:px-8 @4xl:px-12"
                 >
-                  <textarea
-                    rows={2}
-                    value={tableText}
-                    onChange={(e) => setTableText(e.target.value)}
-                    placeholder={t('studio.tablePlaceholder')}
-                    aria-label={t('studio.tablePlaceholder')}
-                    className="field-sizing-content block max-h-48 min-h-14 w-full resize-none border-b border-line-strong bg-transparent pb-2 font-mono text-[13px] leading-relaxed focus:border-accent"
-                  />
+                  <Field label={t('studio.tablePlaceholder')} hint={t('studio.hint.table_chart')}>
+                    {(props) => (
+                      <textarea
+                        {...props}
+                        rows={3}
+                        value={tableText}
+                        onChange={(e) => setTableText(e.target.value)}
+                        className={`${FIELD} field-sizing-content block !h-auto max-h-48 min-h-20 resize-none py-2 font-mono leading-relaxed`}
+                      />
+                    )}
+                  </Field>
                   <Button type="submit" variant="primary" busy={loading} className="mt-3">
                     {tableText.trim() ? t('studio.plotThis') : t('studio.plotFromPaper')}
                   </Button>
@@ -421,39 +430,45 @@ export const VisualizationsStudio: React.FC<StudioProps> = ({
                     e.preventDefault();
                     void run('micro_sim');
                   }}
-                  className="mx-auto flex w-full max-w-6xl shrink-0 items-end gap-4 px-8 pb-1 pt-7 @4xl:px-12"
+                  className="mx-auto w-full max-w-6xl shrink-0 px-5 pb-1 pt-7 @2xl:px-8 @4xl:px-12"
                 >
-                  <input
-                    value={simTopic}
-                    onChange={(e) => setSimTopic(e.target.value)}
-                    placeholder={t('studio.simPlaceholder')}
-                    aria-label={t('studio.simPlaceholder')}
-                    className="h-9 min-w-0 flex-1 border-b border-line-strong bg-transparent text-sm focus:border-accent"
-                  />
-                  <Button type="submit" variant="primary" busy={loading}>
-                    {t('studio.build')}
-                  </Button>
+                  <Field label={t('studio.simPlaceholder')} hint={t('studio.hint.micro_sim')}>
+                    {(props) => (
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          {...props}
+                          value={simTopic}
+                          onChange={(e) => setSimTopic(e.target.value)}
+                          className={`${FIELD} !w-auto flex-[1_1_14rem]`}
+                        />
+                        <Button type="submit" variant="primary" busy={loading}>
+                          {t('studio.build')}
+                        </Button>
+                      </div>
+                    )}
+                  </Field>
                 </form>
               )}
 
               {loading && (!entry?.data || ON_REQUEST.includes(studioTab)) ? (
-                <div className="mx-auto w-full max-w-3xl px-8 pt-10" aria-busy="true">
+                <div role="status" className="mx-auto w-full max-w-3xl px-5 pt-8 @2xl:px-8 @2xl:pt-10" aria-busy="true">
                   <p className="mb-6 text-sm text-ink-2">{t(`studio.loading.${studioTab}`)}</p>
                   <SkeletonLines lines={6} />
                 </div>
               ) : entry?.status === 'error' ? (
-                <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center text-sm text-ink-2">
-                  <p className="max-w-[60ch]">{entry.error || t('app.requestFailed')}</p>
-                  <Button onClick={() => void run(studioTab)}>{t('app.retry')}</Button>
+                <div className="mx-auto w-full max-w-3xl px-5 pt-8 @2xl:px-8">
+                  <ErrorNotice
+                    title={t('visual.failed')}
+                    message={entry.error || t('app.requestFailed')}
+                    action={
+                      <Button size="sm" variant="outline" onClick={() => void run(studioTab)}>
+                        {t('app.retry')}
+                      </Button>
+                    }
+                  />
                 </div>
-              ) : canvas ? (
-                canvas
               ) : (
-                ON_REQUEST.includes(studioTab) && (
-                  <p className="mx-auto w-full max-w-5xl px-8 pt-6 text-sm leading-relaxed text-ink-2 @4xl:px-12">
-                    {t(`studio.hint.${studioTab}`)}
-                  </p>
-                )
+                canvas
               )}
             </div>
           )}
