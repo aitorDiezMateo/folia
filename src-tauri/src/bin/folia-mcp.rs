@@ -136,6 +136,9 @@ impl Bridge {
                 .http_status_as_error(false)
                 .proxy(None)
                 .max_redirects(0)
+                // Folia closes a quiet connection after a few seconds. Reusing one at that moment
+                // breaks the call, and repeating it blindly could import or write twice.
+                .max_idle_connections(0)
                 .build(),
         );
         Bridge {
@@ -373,6 +376,43 @@ mod tests {
         let body = r#"{"error":{"message":"Bad token.","suggested_fix":"Connect again."}}"#;
         assert_eq!(explain(401, body), "Bad token. Connect again.");
         assert_eq!(explain(502, "<html>"), "Folia answered with HTTP 502.");
+    }
+
+    /// Folia hangs up on quiet connections. This one does it on any second use of a connection.
+    #[test]
+    fn every_call_opens_its_own_connection() {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    let mut seen = String::new();
+                    while !seen.ends_with("ping\"}") {
+                        match stream.read(&mut buf) {
+                            Ok(n) if n > 0 => seen.push_str(&String::from_utf8_lossy(&buf[..n])),
+                            _ => return,
+                        }
+                    }
+                    let body = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length";
+                    let _ = write!(stream, "{head}: {}\r\n\r\n{body}", body.len());
+                    let _ = stream.read(&mut buf);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("folia-mcp-conn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let access = json!({"url": format!("http://127.0.0.1:{port}/mcp"), "token": "t", "app": ""});
+        std::fs::write(dir.join("bridge.json"), access.to_string()).unwrap();
+        let bridge = Bridge::new(dir.clone());
+        for _ in 0..3 {
+            let reply = bridge.send(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+            assert!(matches!(reply, Ok(Some(_))), "{reply:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

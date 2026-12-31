@@ -13,7 +13,7 @@ from backend.ingestion.parser import (
     fix_mojibake,
     is_placeholder_title,
 )
-from backend.llm.providers import LLMRouter, extract_json_object
+from backend.llm.providers import BudgetExceededError, LLMRouter, extract_json_object
 
 
 def _lang_instruction(language: str, preserve_english: bool = True) -> str:
@@ -188,13 +188,17 @@ async def generate_short_summary(
         "Write a concise 2-3 sentence summary explaining what problem this paper solves, its core method, and main takeaway. "
         "No bullet points, no markdown headings."
     )
-    resp = await router.complete(
-        system=f"You are Folia, a concise research assistant. {_lang_instruction(language)}",
-        prompt=prompt,
-        profile="fast",
-        reasoning="none",
-        operation="short_summary",
-    )
+    try:
+        resp = await router.complete(
+            system=f"You are Folia, a concise research assistant. {_lang_instruction(language)}",
+            prompt=prompt,
+            profile="fast",
+            reasoning="none",
+            operation="short_summary",
+        )
+    except BudgetExceededError:
+        # An agent that may not spend money still gets its paper, with a summary cut from the abstract.
+        resp = None
     if resp and resp.text.strip():
         return resp.text.strip()[:500]
     source = abstract or re.sub(r"<!--.*?-->", "", markdown, flags=re.S)

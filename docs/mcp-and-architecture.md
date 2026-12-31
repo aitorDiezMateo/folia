@@ -132,7 +132,7 @@ Folia shares one Python + SQLite engine across its human desktop UI and five age
 ### Permissions
 
 - Every connection to `/mcp` needs a token. The bridge uses one that Folia creates for this computer. Other programs need their own, from **Settings → Agent apps**.
-- A token can `read`, `discover` (search outside), `write` to the library and `spend_llm`. Agents on this computer start with the first three. Without `spend_llm`, `budget_guard` stops paid calls.
+- A token can `read`, `discover` (search outside), `write` to the library and `spend_llm`. Agents on this computer start with the first three. Without `spend_llm`, `budget_guard` stops paid calls. Importing a paper still works: its short summary is then taken from the abstract instead of written by the AI provider.
 - An agent gets a `403` if it tries to change settings, reset usage, create tokens, connect programs, review agents' work or approve a run. Those are for the person using Folia.
 - `/mcp` rejects requests whose `Host` or `Origin` is not this computer.
 

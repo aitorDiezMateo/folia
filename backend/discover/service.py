@@ -36,7 +36,7 @@ from backend.discover.merger import (
     normalize_arxiv_id,
     normalize_doi,
 )
-from backend.ingestion.metadata import build_csl_json, download_pdf, titles_match
+from backend.ingestion.metadata import build_csl_json, discard_on_error, download_pdf, titles_match
 from backend.ingestion.parser import ParsedDocument, clean_extracted_text, parse_pdf
 from backend.llm.generators import (
     analyze_and_rerank_discover_candidates,
@@ -1241,93 +1241,86 @@ async def import_discover_candidate(
     slug = re.sub(r"[^A-Za-z0-9]+", "_", title[:40]).strip("_") or "paper"
     dest_path = papers_dir_fn(repo, project_id) / f"{paper_id[:8]}_{slug}.pdf"
 
-    parsed: ParsedDocument | None = None
-    pdf_source = "none"
-    for url, label in ordered_urls:
-        if await download_pdf(url, dest_path):
-            try:
-                parsed = await asyncio.to_thread(parse_pdf, dest_path)
-                pdf_source = label
-                break
-            except Exception as exc:
-                logger.warning("Downloaded Discover PDF could not be parsed (%s): %s", url, exc)
-                dest_path.unlink(missing_ok=True)
-
-    ac = _academic_cfg(repo)
-    if not parsed and doi and ac["unpaywall_enabled"] and ac["crossref_email"]:
-        unpaywall_urls = await _get_unpaywall_cached(repo, doi, ac["crossref_email"])
-        for url in unpaywall_urls:
-            if url in seen_urls:
-                continue
-            seen_urls.add(url)
+    with discard_on_error(dest_path):
+        parsed: ParsedDocument | None = None
+        pdf_source = "none"
+        for url, label in ordered_urls:
             if await download_pdf(url, dest_path):
                 try:
                     parsed = await asyncio.to_thread(parse_pdf, dest_path)
-                    pdf_source = "unpaywall"
+                    pdf_source = label
                     break
                 except Exception as exc:
-                    logger.warning("Unpaywall PDF could not be parsed (%s): %s", url, exc)
+                    logger.warning("Downloaded Discover PDF could not be parsed (%s): %s", url, exc)
                     dest_path.unlink(missing_ok=True)
 
-    llm_router = llm_router_factory(repo, paper_id)
-    lang, _ = lang_resolver(repo)
-    tags: list[str] = []
+        ac = _academic_cfg(repo)
+        if not parsed and doi and ac["unpaywall_enabled"] and ac["crossref_email"]:
+            unpaywall_urls = await _get_unpaywall_cached(repo, doi, ac["crossref_email"])
+            for url in unpaywall_urls:
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                if await download_pdf(url, dest_path):
+                    try:
+                        parsed = await asyncio.to_thread(parse_pdf, dest_path)
+                        pdf_source = "unpaywall"
+                        break
+                    except Exception as exc:
+                        logger.warning("Unpaywall PDF could not be parsed (%s): %s", url, exc)
+                        dest_path.unlink(missing_ok=True)
 
-    if parsed:
-        extracted, short_summary, tags = await extract_metadata_fn(
-            llm_router,
-            parsed,
-            dest_path.name,
-            lang,
-            resolve_remote=False,
-            doi=doi,
-            arxiv_id=arxiv_id,
-        )
-        # Preserve verified registry metadata from Discover candidate; PDF fills gaps.
-        title = str(candidate.get("title") or "").strip() or extracted["title"]
-        authors = authors or extracted["authors"]
-        year = year or extracted["year"]
-        venue = venue or extracted["venue"]
-        abstract = abstract or extracted["abstract"]
-        doi = doi or normalize_doi(extracted["doi"])
-        arxiv_id = arxiv_id or normalize_arxiv_id(extracted["arxiv_id"])
-        sections, references = parsed.sections, parsed.references
-        page_count, markdown = parsed.page_count, parsed.full_markdown
-        pdf_downloaded = True
-    else:
-        extra = f"DOI: {doi}" if doi else (f"arXiv: {arxiv_id}" if arxiv_id else "")
-        create_fallback_pdf_fn(dest_path, title, authors, abstract, extra)
-        tags = [metadata_only_tag]
-        body = abstract or f"{title}\n\n{', '.join(authors)}\n\n{placeholder_note}"
-        sections = [
-            {
-                "section_key": "sec-1",
-                "title": "Abstract",
-                "level": 1,
-                "page_start": 1,
-                "page_end": 1,
-                "content": body,
-            }
-        ]
-        references, page_count = [], 1
-        markdown = f"# {title}\n\n## Abstract\n\n{body}"
-        short_summary = await generate_short_summary(
-            llm_router, title=title, abstract=abstract, markdown=markdown, language=lang
-        )
-        pdf_downloaded = False
-        pdf_source = "none"
+        llm_router = llm_router_factory(repo, paper_id)
+        lang, _ = lang_resolver(repo)
+        tags: list[str] = []
 
-    paper = repo.create_paper(
-        paper_id=paper_id,
-        project_id=project_id,
-        title=title,
-        authors=authors,
-        year=year,
-        doi=doi,
-        arxiv_id=arxiv_id,
-        venue=venue,
-        abstract=abstract,
-        csl_json=build_csl_json(
+        if parsed:
+            extracted, short_summary, tags = await extract_metadata_fn(
+                llm_router,
+                parsed,
+                dest_path.name,
+                lang,
+                resolve_remote=False,
+                doi=doi,
+                arxiv_id=arxiv_id,
+            )
+            # Preserve verified registry metadata from Discover candidate; PDF fills gaps.
+            title = str(candidate.get("title") or "").strip() or extracted["title"]
+            authors = authors or extracted["authors"]
+            year = year or extracted["year"]
+            venue = venue or extracted["venue"]
+            abstract = abstract or extracted["abstract"]
+            doi = doi or normalize_doi(extracted["doi"])
+            arxiv_id = arxiv_id or normalize_arxiv_id(extracted["arxiv_id"])
+            sections, references = parsed.sections, parsed.references
+            page_count, markdown = parsed.page_count, parsed.full_markdown
+            pdf_downloaded = True
+        else:
+            extra = f"DOI: {doi}" if doi else (f"arXiv: {arxiv_id}" if arxiv_id else "")
+            create_fallback_pdf_fn(dest_path, title, authors, abstract, extra)
+            tags = [metadata_only_tag]
+            body = abstract or f"{title}\n\n{', '.join(authors)}\n\n{placeholder_note}"
+            sections = [
+                {
+                    "section_key": "sec-1",
+                    "title": "Abstract",
+                    "level": 1,
+                    "page_start": 1,
+                    "page_end": 1,
+                    "content": body,
+                }
+            ]
+            references, page_count = [], 1
+            markdown = f"# {title}\n\n## Abstract\n\n{body}"
+            short_summary = await generate_short_summary(
+                llm_router, title=title, abstract=abstract, markdown=markdown, language=lang
+            )
+            pdf_downloaded = False
+            pdf_source = "none"
+
+        paper = repo.create_paper(
+            paper_id=paper_id,
+            project_id=project_id,
             title=title,
             authors=authors,
             year=year,
@@ -1335,13 +1328,21 @@ async def import_discover_candidate(
             arxiv_id=arxiv_id,
             venue=venue,
             abstract=abstract,
-        ),
-        file_path=str(dest_path),
-        short_summary=short_summary,
-        page_count=page_count,
-        parsed_markdown=markdown,
-        is_indexed=False,
-    )
+            csl_json=build_csl_json(
+                title=title,
+                authors=authors,
+                year=year,
+                doi=doi,
+                arxiv_id=arxiv_id,
+                venue=venue,
+                abstract=abstract,
+            ),
+            file_path=str(dest_path),
+            short_summary=short_summary,
+            page_count=page_count,
+            parsed_markdown=markdown,
+            is_indexed=False,
+        )
     if tags:
         repo.update_paper(paper.id, PaperUpdate(tags=tags))
     indexed = await index_paper_fn(repo, rag, paper, sections, references)

@@ -5,6 +5,8 @@ import ipaddress
 import re
 import socket
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -248,6 +250,16 @@ async def is_safe_public_url(url: str) -> bool:
         if not _is_public_ip(ip):
             return False
     return True
+
+
+@contextmanager
+def discard_on_error(path: Path) -> Iterator[None]:
+    """Deletes a file that Folia just wrote if the paper it belongs to is not saved after all."""
+    try:
+        yield
+    except BaseException:  # also a call that was cancelled halfway
+        path.unlink(missing_ok=True)
+        raise
 
 
 async def download_pdf(url: str, target: Path) -> bool:

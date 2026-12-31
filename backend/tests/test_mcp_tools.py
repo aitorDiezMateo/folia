@@ -277,6 +277,55 @@ def test_errors_are_errors_and_say_what_to_do(client: TestClient, db: Database, 
     assert "spend_llm" in ask.error("extraction_table", action="fill_with_folia_ai", table_id="x")
 
 
+@pytest.mark.parametrize("open_access", [True, False])
+def test_importing_needs_no_paid_ai(
+    client: TestClient, db: Database, offline: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_access: bool
+) -> None:
+    """With an AI provider set up that agents may not use, a DOI still becomes a paper."""
+    ask = Agent(client, _bridge_token(db))
+    project = client.get("/api/projects").json()[0]["id"]
+    Repository(db).update_settings({"providers": {"anthropic": {"enabled": True, "api_key": "sk-test-offline"}}})
+    abstract = "Rooms are heated before people arrive. The forecast uses badge data."
+    offline["candidates"] = [{**FOUND, "abstract": abstract, "pdf_urls": ["https://example.org/a.pdf"]}]
+    pdf = _pdf(tmp_path / "remote.pdf", FOUND["title"]).read_bytes()
+
+    async def download(_url: str, target: Path) -> bool:
+        if open_access:
+            target.write_bytes(pdf)
+        return open_access
+
+    monkeypatch.setattr("backend.discover.service.download_pdf", download)
+    out = ask("import_paper", project_id=project, identifier=FOUND["doi"])
+    assert out["title"] == FOUND["title"] and out["has_full_text"] is open_access
+    saved = Repository(db).get_paper(out["paper_id"])
+    expected = "We study heating control" if open_access else "Rooms are heated"  # the abstract, in the PDF or registry
+    assert saved and saved.short_summary.startswith(expected)
+    assert Repository(db).get_usage_summary()["totals"]["calls"] == 0
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_failed_import_leaves_no_file(
+    client: TestClient, db: Database, offline: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: bool
+) -> None:
+    ask = Agent(client, _bridge_token(db))
+    project = client.get("/api/projects").json()[0]["id"]
+    source = _pdf(tmp_path / "mine.pdf", "Radiant Floors in Schools")
+
+    def full_disk(*_a: Any, **_k: Any) -> Any:
+        raise OSError("disk full")
+
+    async def download(_url: str, target: Path) -> bool:
+        target.write_bytes(source.read_bytes())
+        return True
+
+    offline["candidates"] = [{**FOUND, "pdf_urls": ["https://example.org/a.pdf"]}]
+    monkeypatch.setattr("backend.discover.service.download_pdf", download)
+    monkeypatch.setattr(Repository, "create_paper", full_disk)
+    ask.error("import_paper", project_id=project, identifier=str(source) if local else FOUND["doi"])
+    assert list((db.db_path.parent / "papers").rglob("*.pdf")) == []
+    assert source.is_file(), "the user's own file must stay"
+
+
 def test_permissions_are_those_of_the_token(client: TestClient, db: Database, paper: dict[str, Any]) -> None:
     reader = Agent(client, _token(db, "read"))
     assert reader("list_papers")["total"] == 1

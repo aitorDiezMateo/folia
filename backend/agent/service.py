@@ -23,6 +23,7 @@ from backend.discover.service import search_papers as discover_search_papers
 from backend.ingestion.figures import extract_paper_figures
 from backend.ingestion.metadata import (
     _make_citekey,
+    discard_on_error,
     generate_bibtex,
     sync_project_bib,
 )
@@ -514,36 +515,37 @@ async def import_paper_smart(
         paper_id = str(uuid.uuid4())
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", local_path.name)[-120:]
         dest = _papers_dir(repo, project_id) / f"{paper_id[:8]}_{uuid.uuid4().hex[:6]}_{safe_name}"
-        shutil.copy2(local_path, dest)
-        from backend.ingestion.metadata import build_csl_json
+        with discard_on_error(dest):
+            shutil.copy2(local_path, dest)
+            from backend.ingestion.metadata import build_csl_json
 
-        csl = build_csl_json(
-            title=parsed.title,
-            authors=parsed.authors,
-            year=parsed.year,
-            doi=parsed.doi,
-            arxiv_id=parsed.arxiv_id,
-            abstract=parsed.abstract,
-        )
-        paper = repo.create_paper(
-            paper_id=paper_id,
-            project_id=project_id,
-            title=parsed.title,
-            authors=parsed.authors,
-            year=parsed.year,
-            doi=parsed.doi,
-            arxiv_id=parsed.arxiv_id,
-            venue="",
-            abstract=parsed.abstract,
-            csl_json=csl,
-            file_path=str(dest),
-            short_summary=parsed.abstract[:280],
-            page_count=parsed.page_count,
-            parsed_markdown=parsed.full_markdown,
-            is_indexed=False,
-            created_by=actor_tag,
-            run_id=run_id,
-        )
+            csl = build_csl_json(
+                title=parsed.title,
+                authors=parsed.authors,
+                year=parsed.year,
+                doi=parsed.doi,
+                arxiv_id=parsed.arxiv_id,
+                abstract=parsed.abstract,
+            )
+            paper = repo.create_paper(
+                paper_id=paper_id,
+                project_id=project_id,
+                title=parsed.title,
+                authors=parsed.authors,
+                year=parsed.year,
+                doi=parsed.doi,
+                arxiv_id=parsed.arxiv_id,
+                venue="",
+                abstract=parsed.abstract,
+                csl_json=csl,
+                file_path=str(dest),
+                short_summary=parsed.abstract[:280],
+                page_count=parsed.page_count,
+                parsed_markdown=parsed.full_markdown,
+                is_indexed=False,
+                created_by=actor_tag,
+                run_id=run_id,
+            )
         repo.replace_sections(paper.id, parsed.sections)
         repo.set_references(paper.id, parsed.references)
         await rag.index_paper(paper, parsed.sections)
