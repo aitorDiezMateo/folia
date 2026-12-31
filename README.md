@@ -68,7 +68,7 @@ Find real, verified papers without hallucinated references:
 - **Clear PDF Availability:** Every result flags **`PDF`** (direct legal OA download), **`OA · PDF?`** (Unpaywall lookup on import), or **`DOI`** (paywalled — imports verified metadata ready for **`Attach PDF`**).
 - **Citation Snowballing:** Jump into **Cited by** (OpenAlex sorted by citations), **References**, and **Related** with a navigable breadcrumb trail — accessible from Discover, the Library, and Living Paper.
 
-![Folia Discover in Light mode showing AI search plan and results](docs/screenshots/discover.png)
+![Folia Discover in Light mode showing the AI search plan, a match in the library and the coverage summary](docs/screenshots/discover.png)
 
 ---
 
