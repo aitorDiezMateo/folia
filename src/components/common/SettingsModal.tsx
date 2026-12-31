@@ -4,11 +4,12 @@ import { Check, Cpu, Gauge, Globe, Plug, RefreshCw, Route, SlidersHorizontal } f
 import { api } from '../../services/api';
 import { canWrite } from '../../services/paper';
 import { useFoliaStore } from '../../stores/useFoliaStore';
-import type { LanguageCode, ProviderModelsCatalog, SettingsTab, ThemeMode, TokenBudgetMode } from '../../types/folia';
-import { CatalogSource, EmbeddingModelSelect, ModelSelect } from './ModelSelect';
+import type { LanguageCode, McpInfo, ProviderModelsCatalog, SettingsTab, ThemeMode, TokenBudgetMode } from '../../types/folia';
+import { CatalogSource, ModelSelect } from './ModelSelect';
 import { Button, Modal, Segmented, Switch } from './ui';
 import { FIELD } from './field';
 import { McpAgentsSettings } from './McpAgentsSettings';
+import { SearchIndexSettings } from './SearchIndexSettings';
 import { UsagePanel } from './UsagePanel';
 
 const CLOUD_PROVIDERS = [
@@ -36,7 +37,7 @@ const Pair: React.FC<{ labels: [string, string]; children: [React.ReactNode, Rea
   </div>
 );
 
-const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
+const Row: React.FC<{ label: string; hint?: React.ReactNode; children: React.ReactNode }> = ({ label, hint, children }) => (
   <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-b border-line py-3.5 last:border-0">
     <div className="min-w-0 flex-[1_1_13rem]">
       <div className="text-[13px] font-medium">{label}</div>
@@ -45,6 +46,8 @@ const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }>
     <div className="flex max-w-full items-center gap-2">{children}</div>
   </div>
 );
+
+const DEFAULT_EMBEDDINGS = { provider: 'local', model: 'embeddinggemma-2' };
 
 const BUDGET_MODES: TokenBudgetMode[] = ['eco', 'balanced', 'auto'];
 
@@ -189,7 +192,7 @@ const SettingsPanel: React.FC = () => {
   const [detected, setDetected] = useState<Record<string, any> | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [mcpInfo, setMcpInfo] = useState<Record<string, any> | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<McpInfo | null>(null);
 
   const [catalog, setCatalog] = useState<ProviderModelsCatalog | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -223,7 +226,6 @@ const SettingsPanel: React.FC = () => {
   const providers = draft.providers || {};
   const routing = draft.routing || {};
   const academic = draft.academic_search || {};
-  const embeddings = draft.embeddings || { provider: 'local_hash', model: 'nomic-embed-text' };
 
   const patch = (next: Record<string, any>) => setDraft((d) => ({ ...d, ...next }));
   const updateProvider = (key: string, next: Record<string, any>) =>
@@ -285,12 +287,6 @@ const SettingsPanel: React.FC = () => {
     const model = routing[profile]?.model || '';
     const known = catalog?.providers[provider]?.models.some((m) => m.id === model);
     updateRoute(profile, { provider, model: known ? model : '' });
-  };
-
-  const changeEmbeddingProvider = (provider: string) => {
-    const models = catalog?.embedding_models[provider] || [];
-    const keep = provider === 'local_hash' || !models.length || models.includes(embeddings.model);
-    patch({ embeddings: { ...embeddings, provider, model: keep ? embeddings.model : models[0] } });
   };
 
   const handleSave = async () => {
@@ -412,29 +408,12 @@ const SettingsPanel: React.FC = () => {
                 />
               </Row>
               {budgetRow}
-              <div className="py-3.5">
-                <div className="text-[13px] font-medium">{t('settings.embeddings')}</div>
-                <div className="mt-0.5 text-xs text-ink-2">{t('settings.embeddingsHint')}</div>
-                <Pair labels={[t('settings.engine'), t('settings.model')]}>
-                  <select
-                    aria-label={t('settings.embeddings')}
-                    value={embeddings.provider}
-                    onChange={(e) => changeEmbeddingProvider(e.target.value)}
-                    className={FIELD}
-                  >
-                    <option value="local_hash">{t('settings.embeddingsLocal')}</option>
-                    <option value="ollama">Ollama</option>
-                    <option value="openai">OpenAI</option>
-                  </select>
-                  <EmbeddingModelSelect
-                    label={t('settings.model')}
-                    value={embeddings.model || ''}
-                    disabled={embeddings.provider === 'local_hash'}
-                    models={catalog?.embedding_models[embeddings.provider] || []}
-                    onChange={(model) => patch({ embeddings: { ...embeddings, model } })}
-                  />
-                </Pair>
-              </div>
+              <SearchIndexSettings
+                value={{ ...DEFAULT_EMBEDDINGS, ...draft.embeddings }}
+                saved={{ ...DEFAULT_EMBEDDINGS, ...settings.embeddings }}
+                models={catalog?.embedding_models || {}}
+                onChange={(embeddings) => patch({ embeddings })}
+              />
             </>
           )}
 
@@ -638,7 +617,19 @@ const SettingsPanel: React.FC = () => {
               <p className="max-w-[62ch] py-2 text-[13px] leading-relaxed text-ink-2">
                 {t('settings.academicHint')}
               </p>
-              <Row label={t('settings.openalexKey')} hint={t('settings.openalexKeyHint')}>
+              <Row label={t('settings.openalexKey')} hint={
+                  <>
+                    {t('settings.openalexKeyHint')}{' '}
+                    <a
+                      href="https://openalex.org/settings/api"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-accent underline-offset-3 hover:underline"
+                    >
+                      {t('settings.openalexGetKey')}
+                    </a>
+                  </>
+                }>
                 <div className="w-72 max-w-full">
                   <ApiKeyField
                     value={academic.openalex?.api_key || ''}
@@ -657,6 +648,13 @@ const SettingsPanel: React.FC = () => {
                     onChange={(v) => updateAcademicSource('semantic_scholar', { api_key: v })}
                   />
                 </div>
+              </Row>
+              <Row label={t('settings.paperUpdates')} hint={t('settings.paperUpdatesHint')}>
+                <Switch
+                  label={t('settings.paperUpdates')}
+                  checked={Boolean(draft.check_paper_updates ?? true)}
+                  onChange={(v) => patch({ check_paper_updates: v })}
+                />
               </Row>
               <Row label={t('settings.crossrefEmail')} hint={t('settings.crossrefEmailHint')}>
                 <div className="w-72 max-w-full">

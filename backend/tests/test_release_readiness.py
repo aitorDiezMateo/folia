@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import __version__
-from backend.config import _default_data_dir
+from backend.config import _default_data_dir, install_dir
 from backend.db.database import Database, set_db
 from backend.db.models import ProjectCreate
 from backend.db.repositories import Repository
@@ -26,7 +26,7 @@ from backend.main import create_app
 
 @pytest.fixture()
 def db(tmp_path: Path) -> Database:
-    instance = Database(tmp_path / "release_test.db", embedding_dim=384)
+    instance = Database(tmp_path / "release_test.db")
     set_db(instance)
     return instance
 
@@ -70,6 +70,13 @@ def test_default_data_dir_dev_vs_frozen(monkeypatch: pytest.MonkeyPatch, tmp_pat
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     assert _default_data_dir() == tmp_path / "xdg" / "folia"
+
+
+def test_packaged_service_finds_the_app_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("sys.executable", str(tmp_path / "Folia" / "sidecar" / "folia-sidecar.exe"))
+    assert install_dir() == (tmp_path / "Folia").resolve()
 
 
 def test_ssrf_guard_and_redirect_validation(

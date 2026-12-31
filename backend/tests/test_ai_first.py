@@ -36,7 +36,7 @@ ABSTRACT_START = "The building sector accounts for a large share of demand"
 
 @pytest.fixture()
 def client(tmp_path: Path) -> TestClient:
-    set_db(Database(tmp_path / "test_folia.db", embedding_dim=384))
+    set_db(Database(tmp_path / "test_folia.db"))
     with TestClient(create_app()) as c:
         yield c
 
@@ -191,12 +191,12 @@ def test_two_column_layout_parsing(tmp_path: Path) -> None:
 # ---------- Database ----------
 def test_existing_database_gains_references_column(tmp_path: Path) -> None:
     path = tmp_path / "old.db"
-    Database(path, embedding_dim=384)
+    Database(path)
     conn = sqlite3.connect(path)
     conn.execute("ALTER TABLE papers DROP COLUMN references_json")
     conn.commit()
     conn.close()
-    with Database(path, embedding_dim=384).connection() as migrated:
+    with Database(path).connection() as migrated:
         assert "references_json" in {r["name"] for r in migrated.execute("PRAGMA table_info(papers)")}
 
 

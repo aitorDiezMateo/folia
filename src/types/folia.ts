@@ -611,6 +611,8 @@ export interface DiscoverCandidate {
   why_relevant: string;
   match_type?: DiscoverMatchType | null;
   reason_kind?: DiscoverReasonKind | null;
+  /** Sentences of the full text that match the search, when Semantic Scholar has them. */
+  passages?: Array<{ text: string; section: string }>;
 }
 
 export interface DiscoverAssessment {
@@ -856,4 +858,183 @@ export interface AlgorithmSpecData {
   citations: Array<{ section_key?: string; page?: number | null; note: string }>;
   generated_by: string;
   artifact_id?: string;
+}
+
+/* ---------- Search index ---------- */
+
+export interface SearchModel {
+  id: string;
+  label: string;
+  license: string;
+  source: string;
+  size_bytes: number;
+  installed: boolean;
+}
+
+export interface SearchIndexStatus {
+  provider: 'local' | 'ollama' | 'openai' | 'none';
+  model_key: string;
+  ready: boolean;
+  /** Why search has no vectors: `not_installed`, `missing_api_key` or `disabled`. */
+  reason: string;
+  mode: 'semantic' | 'fulltext';
+  vectors_done: number;
+  vectors_total: number;
+  outdated_papers: number;
+  last_error: string;
+  download: { model: string; running: boolean; done_bytes: number; total_bytes: number; error: string };
+  models: SearchModel[];
+}
+
+/* ---------- Agent apps ---------- */
+
+export interface McpInfo {
+  server_name: string;
+  tools: string[];
+  resources: string[];
+  prompts: string[];
+  streamable_http_url: string;
+  /** Why Folia cannot say how to start its own server; empty when it can. */
+  problem: string;
+  config_snippet: Record<string, unknown>;
+  http_config_snippet: Record<string, unknown>;
+  has_extension: boolean;
+}
+
+export interface McpClientApp {
+  id: string;
+  name: string;
+  file: string;
+  problem: string;
+  status: 'connected' | 'outdated' | 'available' | 'not_installed';
+}
+
+/* ---------- Paper alerts ---------- */
+
+export type PaperAlertKind =
+  | 'retraction'
+  | 'partial_retraction'
+  | 'withdrawal'
+  | 'removal'
+  | 'expression_of_concern'
+  | 'correction'
+  | 'new_version';
+
+/** Something the reader wrote that leans on the text that changed. */
+export interface AffectedNote {
+  type: 'highlight' | 'note' | 'table_cell';
+  id: string;
+  page: number | null;
+  quote: string;
+  note: string;
+  change?: 'gone' | 'moved';
+  new_page?: number;
+}
+
+export interface PaperAlert {
+  id: string;
+  paper_id: string;
+  paper_title: string;
+  project_id: string;
+  kind: PaperAlertKind;
+  serious: boolean;
+  ref: string;
+  url?: string;
+  date?: string;
+  have_version?: number;
+  latest_version?: number;
+  compared?: boolean;
+  affected?: AffectedNote[];
+  affected_total?: number;
+  created_at: string;
+}
+
+/* ---------- Review log ---------- */
+
+export type ReviewDecisionKind = 'include' | 'exclude' | 'maybe';
+export type ReviewStage = 'title' | 'abstract' | 'full_text';
+
+export interface ReviewWork {
+  key: string;
+  title: string;
+  year: number | null;
+  identifier: string;
+  paper_id: string | null;
+}
+
+export interface ReviewDecision extends ReviewWork {
+  decision: ReviewDecisionKind;
+  reason: string;
+  stage: ReviewStage;
+  created_by: string;
+  updated_at: string;
+}
+
+export interface ReviewSearch {
+  id: string;
+  query: string;
+  params: Record<string, unknown>;
+  sources: Record<string, { status: string; count: number }>;
+  result_count: number;
+  /** Works that no earlier search of the project had shown. */
+  new_count: number;
+  repeats: string;
+  created_by: string;
+  created_at: string;
+  warning?: string;
+}
+
+export interface ReviewLog {
+  project_id: string;
+  counts: Record<'searches' | 'results' | 'unique' | 'undecided' | ReviewDecisionKind, number>;
+  searches: ReviewSearch[];
+  decisions: ReviewDecision[];
+  undecided: ReviewWork[];
+}
+
+/* ---------- Extraction tables ---------- */
+
+export interface ExtractionTableSummary {
+  id: string;
+  title: string;
+  columns: string[];
+  papers: number;
+  cells: number;
+  filled: number;
+  created_by: string;
+  updated_at: string;
+}
+
+export interface ExtractionColumn {
+  key: string;
+  label: string;
+  question: string;
+}
+
+export interface ExtractionCell {
+  value: string;
+  quote: string;
+  page: number | null;
+  /** `quoted`: a literal quote of the paper backs it. `by_hand`: the reader typed it. */
+  status: 'quoted' | 'by_hand' | 'not_reported';
+  created_by: string;
+}
+
+export interface ExtractionRow {
+  paper_id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  bibtex_key: string;
+  cells: Record<string, ExtractionCell>;
+}
+
+export interface ExtractionTable {
+  id: string;
+  project_id: string;
+  title: string;
+  columns: ExtractionColumn[];
+  rows: ExtractionRow[];
+  created_by: string;
+  updated_at: string;
 }

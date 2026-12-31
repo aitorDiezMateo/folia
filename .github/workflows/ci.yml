@@ -31,6 +31,30 @@ jobs:
       - run: uv run --project backend ruff check backend
       - run: uv run --project backend pytest backend/tests -v
 
+  search-quality:
+    runs-on: ubuntu-latest
+    env:
+      FOLIA_MODEL_DIR: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .models
+            backend/evals/.cache
+          key: search-${{ hashFiles('backend/rag/local_models.py', 'backend/evals/retrieval.py') }}
+      - run: uv sync --project backend --extra dev
+      - run: uv run --project backend python scripts/fetch-model.py --to "$FOLIA_MODEL_DIR"
+      - name: Search without a model
+        run: uv run --project backend --with pyarrow python -m backend.evals.retrieval --suite ci --provider none
+      - name: Search with the default model
+        run: uv run --project backend --with pyarrow python -m backend.evals.retrieval --suite ci --provider local
+      - name: The model gives the vectors it should
+        run: uv run --project backend pytest backend/tests/test_retrieval.py -q
+
   tauri-check:
     runs-on: windows-latest
     steps:
@@ -42,11 +66,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Create sidecar placeholder for cargo check
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
-          New-Item -ItemType File -Force src-tauri/binaries/folia-sidecar-x86_64-pc-windows-msvc.exe | Out-Null
       - name: Cargo check
         working-directory: src-tauri
-        run: cargo check
+        run: cargo check --all-targets
+      - name: Bridge tests
+        working-directory: src-tauri
+        run: cargo test --bin folia-mcp

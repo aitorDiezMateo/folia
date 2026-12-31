@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
@@ -13,6 +13,7 @@ import {
   Plus,
   Quote,
   Search,
+  ShieldAlert,
   Sparkles,
   StickyNote,
   Table2,
@@ -22,24 +23,34 @@ import {
 import { api } from '../../services/api';
 import { detectIdentifier, cleanSnippet, isMetadataOnly, readableSummary } from '../../services/paper';
 import { searchable } from '../../services/platform';
-import { useFoliaStore } from '../../stores/useFoliaStore';
+import { fileSlug, saveFile } from '../../services/download';
+import { useFoliaStore, type LibraryTab } from '../../stores/useFoliaStore';
 import type { Paper, PaperStatus, SearchHit } from '../../types/folia';
 import { AttachPdfButton } from '../common/AttachPdfButton';
+import { ErrorBoundary } from '../common/ErrorBoundary';
+import { PaperAlerts } from '../common/PaperAlerts';
 import {
   Button,
   ConfirmDelete,
   EmptyState,
+  ErrorNotice,
   IconButton,
   Kbd,
   MenuItem,
   PageChip,
   PageHeader,
   Popover,
+  Segmented,
   SkeletonLines,
   SkeletonPapers,
   Spinner,
 } from '../common/ui';
 import { FIELD } from '../common/field';
+
+const ReviewLogView = lazy(() => import('./ReviewLogView').then((m) => ({ default: m.ReviewLogView })));
+const TablesView = lazy(() => import('./TablesView').then((m) => ({ default: m.TablesView })));
+
+const TABS: LibraryTab[] = ['papers', 'review', 'tables'];
 
 /** Stored with each topic, so the values stay as they are. */
 const GROUP_COLORS = [
@@ -124,6 +135,7 @@ const LibraryRail: React.FC<{ open: boolean; onClose: () => void }> = ({ open, o
     autoGroupProject,
     setSotaModalOpen,
     setMultiPaperStudioOpen,
+    checkAlerts,
     notify,
   } = useFoliaStore();
 
@@ -131,6 +143,7 @@ const LibraryRail: React.FC<{ open: boolean; onClose: () => void }> = ({ open, o
   const [name, setName] = useState('');
   const [color, setColor] = useState(GROUP_COLORS[0].value);
   const [clustering, setClustering] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const run = async (task: () => Promise<void>) => {
     try {
@@ -158,13 +171,7 @@ const LibraryRail: React.FC<{ open: boolean; onClose: () => void }> = ({ open, o
     run(async () => {
       if (!activeProjectId) return;
       const bib = await api.exportProjectBib(activeProjectId);
-      const url = URL.createObjectURL(new Blob([bib], { type: 'text/plain;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url;
-      const projectName = projects.find((p) => p.id === activeProjectId)?.name || 'references';
-      a.download = `${projectName.toLowerCase().replace(/\s+/g, '-')}.bib`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveFile(`${fileSlug(projects.find((p) => p.id === activeProjectId)?.name || '', 'references')}.bib`, bib);
     });
 
   /** Nothing is known yet, so no zeros and no "you have none". */
@@ -354,6 +361,18 @@ const LibraryRail: React.FC<{ open: boolean; onClose: () => void }> = ({ open, o
         >
           {t('library.exportBib')}
         </Button>
+        <Button
+          icon={<ShieldAlert className="size-3.5" />}
+          busy={checking}
+          disabled={!papers.length}
+          onClick={() => {
+            setChecking(true);
+            void checkAlerts().finally(() => setChecking(false));
+          }}
+          className="h-7 w-full justify-start"
+        >
+          {t('alerts.check')}
+        </Button>
       </div>
     </aside>
   );
@@ -402,6 +421,7 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
   const { t } = useTranslation();
   const { groups, updatePaper, deletePaper, openPaperTab, openDiscover, setCitationPaper } = useFoliaStore();
   const [editing, setEditing] = useState<'summary' | 'note' | null>(null);
+  const alert = useFoliaStore((s) => s.alerts.find((a) => a.serious && a.paper_id === paper.id));
 
   const stub = isMetadataOnly(paper);
   const summary = readableSummary(paper);
@@ -472,8 +492,14 @@ const PaperRow: React.FC<{ paper: Paper }> = ({ paper }) => {
             </span>
           ))}
         </p>
-        {(topics.length > 0 || stub) && (
+        {(topics.length > 0 || stub || alert) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px] text-ink-2">
+            {alert && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-bad">
+                <ShieldAlert className="size-3.5" aria-hidden />
+                {t(`alerts.kind.${alert.kind}`)}
+              </span>
+            )}
             {topics.map((g) => (
               <span key={g.id} className="inline-flex min-w-0 items-center gap-1.5">
                 <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: g.color }} />
@@ -727,6 +753,9 @@ export const LibraryView: React.FC = () => {
     setStatusFilter,
     openDiscover,
     notify,
+    alerts,
+    libraryTab,
+    openLibraryTab,
   } = useFoliaStore();
 
   const [railOpen, setRailOpen] = useState(false);
@@ -794,6 +823,8 @@ export const LibraryView: React.FC = () => {
 
   const waiting = loading && !papers.length;
   const empty = !waiting && papers.length === 0;
+  const tab = project ? libraryTab : 'papers';
+  const projectAlerts = useMemo(() => alerts.filter((a) => a.project_id === activeProjectId), [alerts, activeProjectId]);
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -818,179 +849,207 @@ export const LibraryView: React.FC = () => {
           >
             {t('library.projectsAndTopics')}
           </Button>
-          <PageHeader title={project?.name || t('app.library')} actions={empty ? undefined : <AddPaper />}>
+          <PageHeader title={project?.name || t('app.library')} actions={empty || tab !== 'papers' ? undefined : <AddPaper />}>
             {project?.description}
           </PageHeader>
 
-          <form
-            onSubmit={submit}
-            className="focus-ring mt-6 flex h-11 items-center gap-2.5 rounded-lg border border-line-control/70 bg-elevated pl-3.5 pr-1.5 transition-[border-color,box-shadow]"
-          >
-            {searching ? <Spinner className="shrink-0" /> : <Search className="size-4 shrink-0 text-ink-3" />}
-            <input
-              data-view-search
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (!e.target.value.trim()) clearSearch();
-              }}
-              onKeyDown={(e) => e.key === 'Escape' && clearSearch()}
-              placeholder={t('library.omnibar')}
-              aria-label={t('library.omnibar')}
-              className="h-full min-w-0 flex-1 truncate bg-transparent text-sm"
+          {project && !waiting && (
+            <Segmented<LibraryTab>
+              className="mt-5"
+              label={t('library.tabsLabel')}
+              value={tab}
+              onChange={(next) => openLibraryTab(next)}
+              options={TABS.map((id) => ({ id, label: t(`library.tabs.${id}`) }))}
             />
-            {identifier ? (
-              <Button type="submit" variant="primary">
-                {t('library.importPaper')}
-              </Button>
-            ) : (
-              <>
-                {!query && <Kbd className="mr-1.5 hidden sm:inline-flex">/</Kbd>}
-                {query.trim() && hits?.query !== query.trim() && !searching && (
-                  <Button type="submit" size="sm" className="hidden sm:inline-flex">
-                    {t('library.searchInside')}
-                    <Kbd>↵</Kbd>
-                  </Button>
-                )}
-                {query && (
-                  <IconButton label={t('library.clearSearch')} onClick={clearSearch}>
-                    <X className="size-3.5" />
-                  </IconButton>
-                )}
-                {projects.length > 1 && (query || hits) && (
-                  <select
-                    aria-label={t('library.scopeHint')}
-                    value={scopeAll ? 'all' : 'project'}
-                    onChange={(e) => {
-                      const all = e.target.value === 'all';
-                      setScopeAll(all);
-                      if (hits) void runSearch(all);
-                    }}
-                    className="h-7 shrink-0 rounded-md bg-hover pl-2 text-xs text-ink-2"
-                  >
-                    <option value="project">{t('library.scopeProject')}</option>
-                    <option value="all">{t('library.scopeWorkspace')}</option>
-                  </select>
-                )}
-              </>
-            )}
-          </form>
-
-          {hits && (
-            <section className="mt-6">
-              <div className="flex items-baseline justify-between gap-4 border-b border-line pb-2.5">
-                <h2 role="status" className="text-[13px] font-medium">
-                  {t('library.passages', { count: hits.items.length, query: hits.query })}
-                </h2>
-                <Button variant="link" className="text-[13px]" onClick={clearSearch}>
-                  {t('library.clearSearch')}
-                </Button>
-              </div>
-              {hits.items.length === 0 && <p className="py-6 text-sm text-ink-2">{t('library.noPassages')}</p>}
-              {hits.items.map((hit) => (
-                <div
-                  key={hit.chunk_id}
-                  className="-mx-4 border-b border-line px-4 py-4 transition-colors last:border-0 hover:bg-hover"
-                >
-                  <div className="flex items-baseline gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openPaperTab(hit.paper_id, hit.page_number)}
-                      className="min-w-0 truncate text-left text-sm font-semibold hover:text-accent"
-                    >
-                      {hit.paper_title}
-                    </button>
-                    <span className="min-w-0 max-w-[45%] shrink-0">
-                      <PageChip onClick={() => openPaperTab(hit.paper_id, hit.page_number)}>
-                        {[t('reader.pageN', { page: hit.page_number }), hit.section_title].filter(Boolean).join(' · ')}
-                      </PageChip>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => openPaperTab(hit.paper_id, hit.page_number)}
-                    className="mt-1.5 line-clamp-3 max-w-[78ch] text-left text-sm leading-relaxed text-ink-2"
-                  >
-                    {cleanSnippet(hit.content)}
-                  </button>
-                </div>
-              ))}
-            </section>
           )}
 
-          {!hits && papers.length > 0 && (
-            <div className="mt-5 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-2 text-[13px] text-ink-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <span role="status" className="tabular-nums">
-                  {filtered && visible.length !== papers.length
-                    ? t('library.showing', { shown: visible.length, total: papers.length })
-                    : t('library.paperCount', { count: papers.length })}
-                </span>
-                {(group || statusFilter !== 'all') && (
-                  <Button
-                    variant="link"
-                    className="text-[13px]"
-                    onClick={() => {
-                      setActiveGroupId(null);
-                      setStatusFilter('all');
-                    }}
-                  >
-                    {t('library.clearFilters')}
-                  </Button>
+          {project && tab !== 'papers' && (
+            <ErrorBoundary resetKey={tab} fallback={<ErrorNotice className="mt-6" title={t('app.viewFailed')} />}>
+              <Suspense fallback={<SkeletonPapers className="mt-4" />}>
+                {tab === 'review' ? (
+                  <ReviewLogView key={project.id} project={project} />
+                ) : (
+                  <TablesView key={project.id} project={project} />
                 )}
-              </div>
-              <label className="flex items-center gap-1.5">
-                <span className="text-ink-3">{t('library.sortBy')}</span>
-                <select
-                  value={sort}
+              </Suspense>
+            </ErrorBoundary>
+          )}
+
+          {tab === 'papers' && (
+            <>
+              <PaperAlerts alerts={projectAlerts} showTitle className="mt-5" />
+
+              <form
+                onSubmit={submit}
+                className="focus-ring mt-5 flex h-11 items-center gap-2.5 rounded-lg border border-line-control/70 bg-elevated pl-3.5 pr-1.5 transition-[border-color,box-shadow]"
+              >
+                {searching ? <Spinner className="shrink-0" /> : <Search className="size-4 shrink-0 text-ink-3" />}
+                <input
+                  data-view-search
+                  value={query}
                   onChange={(e) => {
-                    const next = e.target.value as SortKey;
-                    setSort(next);
-                    localStorage.setItem(SORT_STORE, next);
+                    setQuery(e.target.value);
+                    if (!e.target.value.trim()) clearSearch();
                   }}
-                  className="h-7 rounded-md bg-transparent pl-1.5 font-medium text-ink hover:bg-hover"
-                >
-                  <option value="added">{t('library.sort.added')}</option>
-                  <option value="year">{t('library.sort.year')}</option>
-                  <option value="title">{t('library.sort.title')}</option>
-                </select>
-              </label>
-            </div>
-          )}
+                  onKeyDown={(e) => e.key === 'Escape' && clearSearch()}
+                  placeholder={t('library.omnibar')}
+                  aria-label={t('library.omnibar')}
+                  className="h-full min-w-0 flex-1 truncate bg-transparent text-sm"
+                />
+                {identifier ? (
+                  <Button type="submit" variant="primary">
+                    {t('library.importPaper')}
+                  </Button>
+                ) : (
+                  <>
+                    {!query && <Kbd className="mr-1.5 hidden sm:inline-flex">/</Kbd>}
+                    {query.trim() && hits?.query !== query.trim() && !searching && (
+                      <Button type="submit" size="sm" className="hidden sm:inline-flex">
+                        {t('library.searchInside')}
+                        <Kbd>↵</Kbd>
+                      </Button>
+                    )}
+                    {query && (
+                      <IconButton label={t('library.clearSearch')} onClick={clearSearch}>
+                        <X className="size-3.5" />
+                      </IconButton>
+                    )}
+                    {projects.length > 1 && (query || hits) && (
+                      <select
+                        aria-label={t('library.scopeHint')}
+                        value={scopeAll ? 'all' : 'project'}
+                        onChange={(e) => {
+                          const all = e.target.value === 'all';
+                          setScopeAll(all);
+                          if (hits) void runSearch(all);
+                        }}
+                        className="h-7 shrink-0 rounded-md bg-hover pl-2 text-xs text-ink-2"
+                      >
+                        <option value="project">{t('library.scopeProject')}</option>
+                        <option value="all">{t('library.scopeWorkspace')}</option>
+                      </select>
+                    )}
+                  </>
+                )}
+              </form>
 
-          {!hits && (
-            <section>
-              {waiting ? (
-                <SkeletonPapers className="mt-4" />
-              ) : empty ? (
-                backendOnline && (
-                  <EmptyState
-                    title={project ? t('library.emptyTitle') : t('library.noProject')}
-                    actions={
-                      <>
-                        {project && <AddPaper />}
-                        <Button
-                          variant="outline"
-                          icon={<Compass className="size-3.5" />}
-                          onClick={() => openDiscover()}
+              {hits && (
+                <section className="mt-6">
+                  <div className="flex items-baseline justify-between gap-4 border-b border-line pb-2.5">
+                    <h2 role="status" className="text-[13px] font-medium">
+                      {t('library.passages', { count: hits.items.length, query: hits.query })}
+                    </h2>
+                    <Button variant="link" className="text-[13px]" onClick={clearSearch}>
+                      {t('library.clearSearch')}
+                    </Button>
+                  </div>
+                  {hits.items.length === 0 && <p className="py-6 text-sm text-ink-2">{t('library.noPassages')}</p>}
+                  {hits.items.map((hit) => (
+                    <div
+                      key={hit.chunk_id}
+                      className="-mx-4 border-b border-line px-4 py-4 transition-colors last:border-0 hover:bg-hover"
+                    >
+                      <div className="flex items-baseline gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openPaperTab(hit.paper_id, hit.page_number)}
+                          className="min-w-0 truncate text-left text-sm font-semibold hover:text-accent"
                         >
-                          {t('library.findInDiscover')}
-                        </Button>
-                      </>
-                    }
-                  >
-                    {project && t('library.emptyDesc')}
-                  </EmptyState>
-                )
-              ) : visible.length === 0 ? (
-                <p className="py-6 text-sm text-ink-2">
-                  {query.trim() ? t('library.noTitleMatch') : t('library.noFilterMatch')}
-                </p>
-              ) : (
-                visible.map((paper) => <PaperRow key={paper.id} paper={paper} />)
+                          {hit.paper_title}
+                        </button>
+                        <span className="min-w-0 max-w-[45%] shrink-0">
+                          <PageChip onClick={() => openPaperTab(hit.paper_id, hit.page_number)}>
+                            {[t('reader.pageN', { page: hit.page_number }), hit.section_title].filter(Boolean).join(' · ')}
+                          </PageChip>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => openPaperTab(hit.paper_id, hit.page_number)}
+                        className="mt-1.5 line-clamp-3 max-w-[78ch] text-left text-sm leading-relaxed text-ink-2"
+                      >
+                        {cleanSnippet(hit.content)}
+                      </button>
+                    </div>
+                  ))}
+                </section>
               )}
-            </section>
+
+              {!hits && papers.length > 0 && (
+                <div className="mt-5 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line pb-2 text-[13px] text-ink-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                    <span role="status" className="tabular-nums">
+                      {filtered && visible.length !== papers.length
+                        ? t('library.showing', { shown: visible.length, total: papers.length })
+                        : t('library.paperCount', { count: papers.length })}
+                    </span>
+                    {(group || statusFilter !== 'all') && (
+                      <Button
+                        variant="link"
+                        className="text-[13px]"
+                        onClick={() => {
+                          setActiveGroupId(null);
+                          setStatusFilter('all');
+                        }}
+                      >
+                        {t('library.clearFilters')}
+                      </Button>
+                    )}
+                  </div>
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-ink-3">{t('library.sortBy')}</span>
+                    <select
+                      value={sort}
+                      onChange={(e) => {
+                        const next = e.target.value as SortKey;
+                        setSort(next);
+                        localStorage.setItem(SORT_STORE, next);
+                      }}
+                      className="h-7 rounded-md bg-transparent pl-1.5 font-medium text-ink hover:bg-hover"
+                    >
+                      <option value="added">{t('library.sort.added')}</option>
+                      <option value="year">{t('library.sort.year')}</option>
+                      <option value="title">{t('library.sort.title')}</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              {!hits && (
+                <section>
+                  {waiting ? (
+                    <SkeletonPapers className="mt-4" />
+                  ) : empty ? (
+                    backendOnline && (
+                      <EmptyState
+                        title={project ? t('library.emptyTitle') : t('library.noProject')}
+                        actions={
+                          <>
+                            {project && <AddPaper />}
+                            <Button
+                              variant="outline"
+                              icon={<Compass className="size-3.5" />}
+                              onClick={() => openDiscover()}
+                            >
+                              {t('library.findInDiscover')}
+                            </Button>
+                          </>
+                        }
+                      >
+                        {project && t('library.emptyDesc')}
+                      </EmptyState>
+                    )
+                  ) : visible.length === 0 ? (
+                    <p className="py-6 text-sm text-ink-2">
+                      {query.trim() ? t('library.noTitleMatch') : t('library.noFilterMatch')}
+                    </p>
+                  ) : (
+                    visible.map((paper) => <PaperRow key={paper.id} paper={paper} />)
+                  )}
+                </section>
+              )}
+            </>
           )}
         </div>
       </main>

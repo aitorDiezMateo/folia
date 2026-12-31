@@ -8,7 +8,7 @@ This guide walks through installing Folia locally, importing your first papers, 
 
 - **Node.js ≥ 20** (includes `npm`)
 - **Python 3.12** and **[uv](https://docs.astral.sh/uv/)**
-- *(Optional)* **[Ollama](https://ollama.com/)** or **LM Studio** for local, zero-cost AI tasks and embeddings
+- *(Optional)* **[Ollama](https://ollama.com/)** or **LM Studio** for local, zero-cost AI tasks
 - *(Optional)* **Rust / Cargo** + platform webview dependencies if you want to run the native [Tauri v2](https://tauri.app/) shell
 
 ---
@@ -48,6 +48,8 @@ Start both processes in separate terminals:
    npx tauri dev
    ```
 
+4. **Search model:** open **Settings → General** and download it (207 MB, once). Folia then searches by meaning, in English and Spanish. Without it, it searches by words. The Windows installer already includes it.
+
 > **Note:** You can open **Settings → General** at any time to switch between **Light / Dark / System** themes and **English / Español** UI and AI output languages.
 
 ---
@@ -56,7 +58,7 @@ Start both processes in separate terminals:
 
 Folia supports four import paths:
 
-1. **Drag & Drop anywhere** — Drop one or more `.pdf` files anywhere inside the window. The bottom-right queue tracks parsing, figure extraction, metadata enrichment, and Hybrid RAG indexing.
+1. **Drag & Drop anywhere** — Drop one or more `.pdf` files anywhere inside the window. The bottom-right queue tracks parsing, figure extraction, metadata enrichment, and search indexing.
 2. **Add PDF button** — Click **`+ Add PDF`** in the top-right corner of the Library (or use the dropdown arrow for identifier import).
 3. **Paste a DOI or arXiv ID** — Paste a DOI (e.g. `10.1016/...`), DOI URL, or arXiv ID/URL (e.g. `1706.03762`) straight into the Library omnibar and press `Enter`.
 4. **Discover tab** — Search OpenAlex, Semantic Scholar, and arXiv, then click **Import** on any candidate. Open Access PDFs download automatically; paywalled papers save verified metadata with an **Attach PDF** button.
@@ -96,5 +98,5 @@ Set the `FOLIA_DATA_DIR` environment variable to move workspace data to another 
 
 - **Top bar shows "Backend offline":** Ensure `npm run backend` is running on `127.0.0.1:8765` and check terminal output for Python import errors.
 - **No AI provider connected:** Open **Settings → AI providers**, add an API key (Anthropic, OpenAI, or Gemini) or enable local Ollama/LM Studio, then click **Save**.
-- **Slow first search or PDF parse:** Initial PDF ingestion parses layout, extracts figures, and computes embeddings in one pass. Subsequent opens of the paper, figures, cached Living Paper sections, and Discover queries load in milliseconds from SQLite.
+- **Slow first search or PDF parse:** Importing a PDF parses its layout and extracts its figures. Then Folia prepares its search by meaning in the background, at 2 to 4 passages a second. You can already search it by words meanwhile. Subsequent opens of the paper, figures, cached Living Paper sections, and Discover queries load in milliseconds from SQLite.
 - **Re-importing an older paper:** Papers saved as `metadata-only` display an **Attach PDF** button in both the Library and Living Paper; attaching the full PDF re-parses, extracts figures, and re-indexes automatically.

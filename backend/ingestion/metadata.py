@@ -5,6 +5,8 @@ import ipaddress
 import re
 import socket
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -75,12 +77,12 @@ def build_csl_json(
 async def fetch_crossref(doi: str, email: str = "") -> dict[str, Any] | None:
     if not doi:
         return None
-    mailto = email.strip() or "folia@local.dev"
+    contact = f" (mailto:{email.strip()})" if email.strip() else ""
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.get(
                 f"https://api.crossref.org/works/{doi}",
-                headers={"User-Agent": f"FoliaResearchIDE/1.0 (mailto:{mailto})"},
+                headers={"User-Agent": f"Folia/1.0{contact}"},
             )
             if resp.status_code != 200:
                 return None
@@ -248,6 +250,16 @@ async def is_safe_public_url(url: str) -> bool:
         if not _is_public_ip(ip):
             return False
     return True
+
+
+@contextmanager
+def discard_on_error(path: Path) -> Iterator[None]:
+    """Deletes a file that Folia just wrote if the paper it belongs to is not saved after all."""
+    try:
+        yield
+    except BaseException:  # also a call that was cancelled halfway
+        path.unlink(missing_ok=True)
+        raise
 
 
 async def download_pdf(url: str, target: Path) -> bool:

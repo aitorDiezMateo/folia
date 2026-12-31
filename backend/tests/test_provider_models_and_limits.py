@@ -32,7 +32,7 @@ SECRETS = {
 
 @pytest.fixture()
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    set_db(Database(tmp_path / "test_folia.db", embedding_dim=384))
+    set_db(Database(tmp_path / "test_folia.db"))
     from backend.main import create_app
 
     with TestClient(create_app()) as c:
@@ -41,7 +41,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
 
 @pytest.fixture()
 def repo(client: TestClient, tmp_path: Path) -> Repository:
-    return Repository(Database(tmp_path / "test_folia.db", embedding_dim=384))
+    return Repository(Database(tmp_path / "test_folia.db"))
 
 
 def _mock_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> list[httpx.Request]:

@@ -4,6 +4,7 @@ import { AlertCircle, Bot, Check, Compass, FileDown, Library, Loader2, Moon, Sea
 import { CommandPalette } from './components/common/CommandPalette';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { FoliaMark } from './components/common/FoliaMark';
+import { ReadingContextReporter } from './components/common/ReadingContextReporter';
 import { Tooltips } from './components/common/Tooltips';
 import { Button, ErrorNotice, IconButton, Kbd, SkeletonLines, Spinner, ViewSkeleton } from './components/common/ui';
 import { LibraryView } from './components/library/LibraryView';
@@ -545,6 +546,7 @@ export const App: React.FC = () => {
       <CommandPalette />
       <Dialogs />
       <Tooltips />
+      <ReadingContextReporter />
     </div>
   );
 };

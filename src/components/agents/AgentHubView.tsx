@@ -14,7 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { formatAgo, formatCost, parseTimestamp } from '../../services/usage';
+import { formatCost } from '../../services/usage';
+import { When } from '../common/When';
 import { useFoliaStore } from '../../stores/useFoliaStore';
 import type {
   AgentAuditEntry,
@@ -60,17 +61,6 @@ const RUN_KINDS: AgentRunKind[] = [
 ];
 
 /** `2 hours ago`, with the exact moment on hover. */
-const When: React.FC<{ value: string }> = ({ value }) => {
-  const { i18n } = useTranslation();
-  const ms = parseTimestamp(value);
-  if (ms == null) return null;
-  return (
-    <time dateTime={new Date(ms).toISOString()} data-tip={new Date(ms).toLocaleString(i18n.language)}>
-      {formatAgo(ms, i18n.language)}
-    </time>
-  );
-};
-
 export const AgentHubView: React.FC = () => {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;

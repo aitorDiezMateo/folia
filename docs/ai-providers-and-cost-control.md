@@ -15,17 +15,17 @@ Open **Settings → AI providers**:
 | **BYO-CLI (Experimental)** | `claude -p`, `gemini -p` | Delegates prompts to an already-installed CLI subprocess without storing credentials inside Folia. Usage headers are not available for CLI calls. |
 
 ### Recommended Free Local Setup (Ollama)
-Pull a lightweight instruction model for `fast` tasks plus an embedding model for semantic RAG:
+Pull a lightweight instruction model for `fast` tasks:
 
 ```powershell
 ollama pull qwen2.5:7b
-ollama pull nomic-embed-text
 ```
 
 Then in Folia:
 1. Open **Settings → AI providers** → click **Detect** → enable **Ollama**.
 2. Open **Settings → Models** → click **Use local model for fast tasks**.
-3. Under **Embeddings**, select **Ollama** + `nomic-embed-text` (or leave `local_hash` for zero-dependency hashing).
+
+Search needs none of this. Folia has its own bilingual search model, which runs on your computer at no cost. The installer includes it, and from source you download it in **Settings → General**. You can also choose a lighter model there, or one from Ollama or OpenAI. How they compare is in [Search Benchmarks](search-benchmarks.md).
 
 ---
 

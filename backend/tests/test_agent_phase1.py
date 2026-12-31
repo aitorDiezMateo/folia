@@ -25,7 +25,7 @@ from backend.main import create_app
 
 @pytest.fixture()
 def db(tmp_path: Path) -> Database:
-    inst = Database(tmp_path / "folia.db", embedding_dim=384)
+    inst = Database(tmp_path / "folia.db")
     set_db(inst)
     return inst
 
@@ -102,9 +102,15 @@ def _mcp_init(client: TestClient, headers: dict[str, str] | None = None) -> str:
         headers=headers,
     )
     assert r.status_code == 200, r.text
-    sid = r.headers.get("mcp-session-id")
-    assert sid
-    return sid
+    # Every call stands on its own, so a restart of Folia does not break a connected agent.
+    assert "mcp-session-id" not in r.headers
+    return ""
+
+
+def _local_agent(db: Database) -> dict[str, str]:
+    """What the bridge sends: the token of ``bridge.json``."""
+    bridge = json.loads((db.db_path.parent / "bridge.json").read_text(encoding="utf-8"))
+    return {"Authorization": f"Bearer {bridge['token']}", "X-Folia-Client": "pytest-agent"}
 
 
 def test_agent_token_auth_scoping_and_settings_block(client: TestClient, db: Database) -> None:
@@ -195,14 +201,14 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
     proj_id, paper = _upload(client, tmp_path)
     paper_id = paper["id"]
 
-    # Info endpoint exposes MCP 2.0 metadata
+    # The settings screen reads this
     info = client.get("/api/mcp/info").json()
-    assert info["protocol"] == "mcp-2.0"
     assert info["streamable_http_url"].endswith("/mcp")
     assert "discover_literature" in info["tools"]
     assert "folia://projects" in info["resources"]
     assert "literature_review" in info["prompts"]
 
+    client.headers.update(_local_agent(db))
     sid = _mcp_init(client)
 
     # Tools
@@ -219,8 +225,11 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
         "snowball_citations",
         "import_paper",
         "inspect_figure",
-        "verify_claim",
-        "compare_papers",
+        "find_evidence",
+        "check_quotes",
+        "check_references",
+        "extraction_table",
+        "review_log",
         "studio_artifact",
         "export_bibtex",
     ):
@@ -259,7 +268,7 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
     assert r_prm.status_code == 200
     prm_names = {p["name"] for p in r_prm.json()["result"]["prompts"]}
     assert "literature_review" in prm_names
-    assert "verify_claim_workflow" in prm_names
+    assert "verify_claim" in prm_names
 
     r_get_prm = _mcp_post(
         client,
@@ -298,7 +307,7 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
     repo = Repository(db)
     pending = repo.list_pending_agent_reviews()
     assert len(pending) == 1
-    assert pending[0]["created_by"].startswith("agent:")
+    assert pending[0]["created_by"] == "agent:pytest-agent"
     audit = repo.list_agent_audit()
     assert any(a.action == "pin_block" for a in audit)
 
@@ -335,17 +344,8 @@ def test_mcp_streamable_http_full_surface(client: TestClient, db: Database, tmp_
     assert not r_bib_single.json()["result"].get("isError")
     assert "Scalable" in json.dumps(r_bib_single.json()["result"])
 
-    # Enforce require_token_for_mcp
-    repo.update_settings(
-        {
-            "agent_security": {
-                "require_token_for_mcp": True,
-                "require_token_for_a2a": False,
-                "default_run_budget_usd": 1.0,
-                "daily_agent_budget_usd": 5.0,
-            }
-        }
-    )
+    # Without a token nothing answers
+    del client.headers["Authorization"]
     r_unauth = _mcp_post(
         client,
         {

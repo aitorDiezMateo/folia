@@ -231,6 +231,7 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/binaries/
+src-tauri/models/
 
 # Local Folia workspace data
 .folia/
@@ -239,3 +240,6 @@ SAMPLE_PAPERS/
 *.db
 *.db-shm
 *.db-wal
+
+# Public test sets downloaded by backend/evals
+backend/evals/.cache/

@@ -5,7 +5,17 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from backend.ingestion.pages import PageIndex
 from backend.ingestion.parser import clean_extracted_text
+
+#: Best size on QASPER questions over full papers (see docs/search-benchmarks.md).
+MAX_CHARS = 1200
+MAX_TABLE_CHARS = 2400
+#: Text before a table or equation that is embedded with it; on its own it has few words.
+CONTEXT_CHARS = 300
+REFERENCES_RE = re.compile(
+    r"^[\d.\s]*(?:references|bibliography|works cited|literature cited|referencias|bibliograf[ií]a)\b", re.I
+)
 
 EQUATION_BLOCK_RE = re.compile(
     r"(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\begin\{(?:equation|align|gather)\*?\}[\s\S]+?\\end\{(?:equation|align|gather)\*?\})"
@@ -19,10 +29,11 @@ class ChunkDraft:
     paper_id: str
     page_number: int
     section_title: str
-    chunk_type: str  # text | table | equation
+    chunk_type: str  # text | table | equation | reference
     content: str
     embedded_text: str
     chunk_index: int
+    page_end: int = 0
 
 
 def _split_atomic_segments(text: str) -> list[tuple[str, str]]:
@@ -56,43 +67,48 @@ def _split_atomic_segments(text: str) -> list[tuple[str, str]]:
     return segments
 
 
-def _chunk_text_segment(text: str, max_chars: int = 1600, overlap_chars: int = 240) -> list[str]:
-    """Splits prose by paragraphs/sentences into ~300-500 token windows with overlap."""
-    paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
-    chunks: list[str] = []
-    buf = ""
-
-    for para in paragraphs:
-        if len(para) > max_chars:
-            if buf:
-                chunks.append(buf.strip())
-                buf = ""
-            # Sentence-level split for very long paragraphs
-            sentences = re.split(r"(?<=[.!?])\s+", para)
-            sent_buf = ""
-            for sent in sentences:
-                if len(sent_buf) + len(sent) + 1 <= max_chars:
-                    sent_buf = f"{sent_buf} {sent}".strip()
-                else:
-                    if sent_buf:
-                        chunks.append(sent_buf)
-                    tail = sent_buf[-overlap_chars:] if len(sent_buf) > overlap_chars else ""
-                    sent_buf = f"{tail} {sent}".strip()
-            if sent_buf:
-                chunks.append(sent_buf)
+def _chunk_text_segment(text: str, max_chars: int = MAX_CHARS) -> list[str]:
+    """Groups whole paragraphs up to ``max_chars``; only an oversized paragraph is split."""
+    pieces: list[str] = []
+    for para in (p.strip() for p in re.split(r"\n{2,}", text)):
+        if not para:
             continue
+        if len(para) <= max_chars:
+            pieces.append(para)
+            continue
+        buf = ""
+        for sentence in re.split(r"(?<=[.!?])\s+", para):
+            if buf and len(buf) + len(sentence) + 1 > max_chars:
+                pieces.append(buf)
+                buf = ""
+            buf = f"{buf} {sentence}".strip()
+        if buf:
+            pieces.append(buf)
 
-        if len(buf) + len(para) + 2 <= max_chars:
-            buf = f"{buf}\n\n{para}".strip() if buf else para
+    chunks: list[str] = []
+    for piece in pieces:
+        if chunks and len(chunks[-1]) + len(piece) + 2 <= max_chars:
+            chunks[-1] = f"{chunks[-1]}\n\n{piece}"
         else:
-            if buf:
-                chunks.append(buf.strip())
-            tail = buf[-overlap_chars:] if len(buf) > overlap_chars else ""
-            buf = f"{tail}\n\n{para}".strip() if tail else para
-
-    if buf.strip():
-        chunks.append(buf.strip())
+            chunks.append(piece)
     return chunks
+
+
+def _split_table(table: str, max_chars: int = MAX_TABLE_CHARS) -> list[str]:
+    """Long tables are cut between rows, repeating the header in every part."""
+    if len(table) <= max_chars:
+        return [table]
+    rows = table.splitlines()
+    head = rows[:2] if len(rows) > 2 and set(rows[1]) <= set("|-: ") else rows[:1]
+    parts: list[str] = []
+    buf = list(head)
+    for row in rows[len(head) :]:
+        if len(buf) > len(head) and sum(map(len, buf)) + len(row) > max_chars:
+            parts.append("\n".join(buf))
+            buf = list(head)
+        buf.append(row)
+    parts.append("\n".join(buf))
+    return parts
 
 
 def chunk_paper_sections(
@@ -101,60 +117,61 @@ def chunk_paper_sections(
     paper_title: str,
     year: int | None,
     sections: list[dict[str, Any]],
+    pages: list[tuple[int, str]] | None = None,
 ) -> list[ChunkDraft]:
-    """Produces structure-aware chunks with atomic tables/equations and contextual retrieval headers."""
+    """Splits sections into passages, each with the page it is printed on.
+
+    ``pages`` is the text of the PDF by page. Without it the page is estimated from the section.
+    """
     drafts: list[ChunkDraft] = []
     year_label = str(year) if year else "n.d."
-    chunk_index = 0
+    index = PageIndex(pages or [])
 
     for sec in sections:
         sec_title = str(sec.get("title") or "Document").strip()
-        page_start = int(sec.get("page_start") or 1)
-        page_end = int(sec.get("page_end") or page_start)
+        first = int(sec.get("page_start") or 1)
+        last = max(first, int(sec.get("page_end") or first))
         content = clean_extracted_text(str(sec.get("content") or "")).strip()
         if not content:
             continue
+        header = f"[Paper: {paper_title} ({year_label}) | Sec: {sec_title}]"
+        is_references = bool(REFERENCES_RE.match(sec_title))
 
-        segments = _split_atomic_segments(content)
-        total_segments = max(len(segments), 1)
-        for seg_idx, (seg_type, seg_body) in enumerate(segments):
-            # Interpolate approximate page number across section span
-            if page_end > page_start:
-                frac = seg_idx / total_segments
-                page_num = page_start + int(frac * (page_end - page_start))
+        pieces: list[tuple[str, str]] = []
+        for kind, body in _split_atomic_segments(content):
+            if kind == "text":
+                pieces.extend(("text", part) for part in _chunk_text_segment(body))
+            elif kind == "table":
+                pieces.extend(("table", part) for part in _split_table(body))
             else:
-                page_num = page_start
+                pieces.append((kind, body))
 
-            header = f"[Paper: {paper_title} ({year_label}) | Sec: {sec_title}]"
-            if seg_type in ("table", "equation"):
-                # Atomic block: never split
-                drafts.append(
-                    ChunkDraft(
-                        id=str(uuid.uuid4()),
-                        paper_id=paper_id,
-                        page_number=page_num,
-                        section_title=sec_title,
-                        chunk_type=seg_type,
-                        content=seg_body,
-                        embedded_text=f"{header}\n{seg_body}",
-                        chunk_index=chunk_index,
-                    )
+        page = first
+        previous_text = ""
+        for i, (kind, body) in enumerate(pieces):
+            found = index.locate(body, first, last) if index else None
+            if found:
+                page, page_end = found
+            else:  # equations rarely survive as text: stay on the page of the previous passage
+                page = max(page, first + int(i / len(pieces) * (last - first))) if not index else page
+                page_end = page
+            context = ""
+            if kind in ("table", "equation") and previous_text:
+                context = previous_text[-CONTEXT_CHARS:].split(" ", 1)[-1] + "\n"
+            drafts.append(
+                ChunkDraft(
+                    id=str(uuid.uuid4()),
+                    paper_id=paper_id,
+                    page_number=page,
+                    page_end=page_end,
+                    section_title=sec_title,
+                    chunk_type="reference" if is_references else kind,
+                    content=body,
+                    embedded_text=f"{header}\n{context}{body}",
+                    chunk_index=len(drafts),
                 )
-                chunk_index += 1
-            else:
-                for piece in _chunk_text_segment(seg_body):
-                    drafts.append(
-                        ChunkDraft(
-                            id=str(uuid.uuid4()),
-                            paper_id=paper_id,
-                            page_number=page_num,
-                            section_title=sec_title,
-                            chunk_type="text",
-                            content=piece,
-                            embedded_text=f"{header}\n{piece}",
-                            chunk_index=chunk_index,
-                        )
-                    )
-                    chunk_index += 1
+            )
+            if kind == "text":
+                previous_text = body
 
     return drafts

@@ -26,6 +26,7 @@ from backend.discover.clients import (
     search_arxiv,
     search_openalex,
     search_semantic_scholar,
+    search_semantic_scholar_snippets,
 )
 from backend.discover.merger import (
     annotate_library_matches,
@@ -35,7 +36,7 @@ from backend.discover.merger import (
     normalize_arxiv_id,
     normalize_doi,
 )
-from backend.ingestion.metadata import build_csl_json, download_pdf, titles_match
+from backend.ingestion.metadata import build_csl_json, discard_on_error, download_pdf, titles_match
 from backend.ingestion.parser import ParsedDocument, clean_extracted_text, parse_pdf
 from backend.llm.generators import (
     analyze_and_rerank_discover_candidates,
@@ -208,6 +209,34 @@ def _strip_library_flags(candidates: list[dict[str, Any]]) -> list[dict[str, Any
     return [{**c, "in_library": False, "library_paper_id": None} for c in candidates]
 
 
+async def _openalex_by_meaning(query: str, **kwargs: Any) -> list[dict[str, Any]]:
+    """An addition to the word search; whatever goes wrong here must not hide those results."""
+    try:
+        return await search_openalex(query, semantic=True, **kwargs)
+    except Exception as exc:
+        logger.info("OpenAlex semantic search skipped: %s", exc)
+        return []
+
+
+def _attach_passages(
+    candidates: list[dict[str, Any]], passages: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Adds to each paper what its own full text says about the query."""
+    for cand in candidates:
+        own = [p for p in passages if titles_match(p["title"], cand["title"])][:2]
+        if own:
+            cand["passages"] = [{"text": p["text"], "section": p["section"]} for p in own]
+    return candidates
+
+
+async def _passages(query: str, **kwargs: Any) -> list[dict[str, Any]]:
+    try:
+        return await search_semantic_scholar_snippets(query, **kwargs)
+    except Exception as exc:
+        logger.info("Semantic Scholar passages skipped: %s", exc)
+        return []
+
+
 async def _run_source_queries(
     source: str,
     queries: list[str],
@@ -223,6 +252,22 @@ async def _run_source_queries(
     last_err: SourceError | None = None
     query_limit = queries[:2] if source == "semantic_scholar" else queries[:3]
     per_query = max(1, min(int(limit), 50))
+
+    by_meaning: asyncio.Task[list[dict[str, Any]]] | None = None
+    if source == "openalex" and sort == "relevance" and ac["openalex_key"] and queries:
+        # Without a key all programs on the network share a tiny daily quota: words only.
+        by_meaning = asyncio.create_task(
+            _openalex_by_meaning(
+                queries[0],
+                api_key=ac["openalex_key"],
+                mailto=ac["crossref_email"],
+                year_from=year_from,
+                year_to=year_to,
+                open_access_only=open_access_only,
+                limit=per_query,
+                timeout=10.0,
+            )
+        )
 
     for q in query_limit:
         try:
@@ -257,7 +302,7 @@ async def _run_source_queries(
                     limit=per_query,
                     timeout=10.0,
                 )
-            items.extend(batch)
+            items.extend({**item, "_rank": n} for n, item in enumerate(batch, 1))
         except SourceError as exc:
             last_err = exc
             if exc.status in ("rate_limited", "timeout"):
@@ -265,6 +310,8 @@ async def _run_source_queries(
         except Exception as exc:
             last_err = SourceError("error", f"{source} failed ({type(exc).__name__})")
 
+    if by_meaning is not None:
+        items.extend({**item, "_rank": n} for n, item in enumerate(await by_meaning, 1))
     if items:
         message = last_err.message if last_err else ""
         return source, items, {"status": "ok", "count": len(items), "message": message}
@@ -335,7 +382,8 @@ def _sort_candidates(candidates: list[dict[str, Any]], sort: str) -> list[dict[s
             candidates,
             key=lambda c: (-(int(c.get("year") or 0)), -(int(c.get("citation_count") or 0))),
         )
-    return candidates
+    # Every source orders its own list; without this, all of one came before all of the next.
+    return sorted(candidates, key=lambda c: -float(c.get("rank_score") or 0.0))
 
 
 def _strip_accents_lower(text: str) -> str:
@@ -426,8 +474,10 @@ async def _find_local_matches(
                 doc_tokens = _meaningful_tokens(
                     f"{paper.title} {paper.abstract or ''} {hit.section_title or ''} {hit.content or ''}"
                 )
-                # Do NOT trust RRF score alone: FTS5 OR queries can rank 1 generic word at 0.032+.
-                if not (_tokens_match(q_tokens, doc_tokens) or _tokens_match(extra_tokens, doc_tokens)):
+                # A shared generic word is not a match: require the meaning or the key terms.
+                if hit.relevance != "high" and not (
+                    _tokens_match(q_tokens, doc_tokens) or _tokens_match(extra_tokens, doc_tokens)
+                ):
                     continue
 
                 score = float(hit.score or 0.0)
@@ -460,6 +510,7 @@ async def search_papers(
     llm_router: LLMRouter,
     *,
     query: str,
+    queries: list[str] | None = None,
     mode: Literal["ai", "keyword", "direct"] = "ai",
     project_id: str | None = None,
     sources: list[str] | None = None,
@@ -473,6 +524,8 @@ async def search_papers(
     force_refresh: bool = False,
     rag: HybridRAGEngine | None = None,
 ) -> dict[str, Any]:
+    """Searches the academic sources. ``queries`` sends those exact words instead of ``query``."""
+    given = [q.strip() for q in queries or [] if q.strip()][:3]
     clean_query = re.sub(r"\s+", " ", (query or "")).strip()
     if not clean_query:
         raise ValueError("Query must not be empty")
@@ -486,7 +539,7 @@ async def search_papers(
     cache_key = _hash_cache_key(
         "search",
         {
-            "v": 3,
+            "v": 4,
             "query": clean_query.lower(),
             "mode": effective_mode,
             "sources": sorted(selected),
@@ -497,6 +550,7 @@ async def search_papers(
             "limit": capped_limit,
             "rerank": bool(rerank) if effective_mode == "ai" else False,
             "language": lang,
+            **({"queries": given} if given else {}),
         },
     )
 
@@ -524,6 +578,7 @@ async def search_papers(
         s: {"status": "skipped", "count": 0, "message": ""} for s in ALL_SOURCES
     }
     raw_items: list[dict[str, Any]] = []
+    passages: list[dict[str, Any]] = []
     local_matches: list[dict[str, Any]] = []
 
     if id_kind:
@@ -575,7 +630,7 @@ async def search_papers(
             eff_year_from = year_from
             eff_year_to = year_to
             eff_oa = bool(open_access_only)
-            queries = [clean_query]
+            queries = given or [clean_query]
             plan = {
                 "queries": queries,
                 "concepts": [],
@@ -586,6 +641,15 @@ async def search_papers(
                 "generated_by": "direct",
             }
 
+        passages_task = asyncio.create_task(
+            _passages(
+                queries[0],
+                api_key=ac["s2_key"] if "semantic_scholar" in selected else "",
+                year_from=eff_year_from,
+                year_to=eff_year_to,
+                limit=30,
+            )
+        )
         extra_local_q = queries[0] if mode == "ai" and queries else ""
         local_task = _find_local_matches(repo, rag, clean_query, extra_query=extra_local_q)
         source_tasks = [
@@ -612,6 +676,7 @@ async def search_papers(
             name, items, status_info = res
             raw_items.extend(items)
             source_status[name] = status_info
+        passages = await passages_task
 
     total_before_dedup = len(raw_items)
     candidates = merge_candidates(raw_items)
@@ -652,7 +717,7 @@ async def search_papers(
                 concepts=plan.get("concepts") or [],
             )
 
-    candidates = candidates[:capped_limit]
+    candidates = _attach_passages(candidates[:capped_limit], passages)
     payload: dict[str, Any] = {
         "query": clean_query,
         "mode": mode,
@@ -1176,93 +1241,86 @@ async def import_discover_candidate(
     slug = re.sub(r"[^A-Za-z0-9]+", "_", title[:40]).strip("_") or "paper"
     dest_path = papers_dir_fn(repo, project_id) / f"{paper_id[:8]}_{slug}.pdf"
 
-    parsed: ParsedDocument | None = None
-    pdf_source = "none"
-    for url, label in ordered_urls:
-        if await download_pdf(url, dest_path):
-            try:
-                parsed = await asyncio.to_thread(parse_pdf, dest_path)
-                pdf_source = label
-                break
-            except Exception as exc:
-                logger.warning("Downloaded Discover PDF could not be parsed (%s): %s", url, exc)
-                dest_path.unlink(missing_ok=True)
-
-    ac = _academic_cfg(repo)
-    if not parsed and doi and ac["unpaywall_enabled"] and ac["crossref_email"]:
-        unpaywall_urls = await _get_unpaywall_cached(repo, doi, ac["crossref_email"])
-        for url in unpaywall_urls:
-            if url in seen_urls:
-                continue
-            seen_urls.add(url)
+    with discard_on_error(dest_path):
+        parsed: ParsedDocument | None = None
+        pdf_source = "none"
+        for url, label in ordered_urls:
             if await download_pdf(url, dest_path):
                 try:
                     parsed = await asyncio.to_thread(parse_pdf, dest_path)
-                    pdf_source = "unpaywall"
+                    pdf_source = label
                     break
                 except Exception as exc:
-                    logger.warning("Unpaywall PDF could not be parsed (%s): %s", url, exc)
+                    logger.warning("Downloaded Discover PDF could not be parsed (%s): %s", url, exc)
                     dest_path.unlink(missing_ok=True)
 
-    llm_router = llm_router_factory(repo, paper_id)
-    lang, _ = lang_resolver(repo)
-    tags: list[str] = []
+        ac = _academic_cfg(repo)
+        if not parsed and doi and ac["unpaywall_enabled"] and ac["crossref_email"]:
+            unpaywall_urls = await _get_unpaywall_cached(repo, doi, ac["crossref_email"])
+            for url in unpaywall_urls:
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                if await download_pdf(url, dest_path):
+                    try:
+                        parsed = await asyncio.to_thread(parse_pdf, dest_path)
+                        pdf_source = "unpaywall"
+                        break
+                    except Exception as exc:
+                        logger.warning("Unpaywall PDF could not be parsed (%s): %s", url, exc)
+                        dest_path.unlink(missing_ok=True)
 
-    if parsed:
-        extracted, short_summary, tags = await extract_metadata_fn(
-            llm_router,
-            parsed,
-            dest_path.name,
-            lang,
-            resolve_remote=False,
-            doi=doi,
-            arxiv_id=arxiv_id,
-        )
-        # Preserve verified registry metadata from Discover candidate; PDF fills gaps.
-        title = str(candidate.get("title") or "").strip() or extracted["title"]
-        authors = authors or extracted["authors"]
-        year = year or extracted["year"]
-        venue = venue or extracted["venue"]
-        abstract = abstract or extracted["abstract"]
-        doi = doi or normalize_doi(extracted["doi"])
-        arxiv_id = arxiv_id or normalize_arxiv_id(extracted["arxiv_id"])
-        sections, references = parsed.sections, parsed.references
-        page_count, markdown = parsed.page_count, parsed.full_markdown
-        pdf_downloaded = True
-    else:
-        extra = f"DOI: {doi}" if doi else (f"arXiv: {arxiv_id}" if arxiv_id else "")
-        create_fallback_pdf_fn(dest_path, title, authors, abstract, extra)
-        tags = [metadata_only_tag]
-        body = abstract or f"{title}\n\n{', '.join(authors)}\n\n{placeholder_note}"
-        sections = [
-            {
-                "section_key": "sec-1",
-                "title": "Abstract",
-                "level": 1,
-                "page_start": 1,
-                "page_end": 1,
-                "content": body,
-            }
-        ]
-        references, page_count = [], 1
-        markdown = f"# {title}\n\n## Abstract\n\n{body}"
-        short_summary = await generate_short_summary(
-            llm_router, title=title, abstract=abstract, markdown=markdown, language=lang
-        )
-        pdf_downloaded = False
-        pdf_source = "none"
+        llm_router = llm_router_factory(repo, paper_id)
+        lang, _ = lang_resolver(repo)
+        tags: list[str] = []
 
-    paper = repo.create_paper(
-        paper_id=paper_id,
-        project_id=project_id,
-        title=title,
-        authors=authors,
-        year=year,
-        doi=doi,
-        arxiv_id=arxiv_id,
-        venue=venue,
-        abstract=abstract,
-        csl_json=build_csl_json(
+        if parsed:
+            extracted, short_summary, tags = await extract_metadata_fn(
+                llm_router,
+                parsed,
+                dest_path.name,
+                lang,
+                resolve_remote=False,
+                doi=doi,
+                arxiv_id=arxiv_id,
+            )
+            # Preserve verified registry metadata from Discover candidate; PDF fills gaps.
+            title = str(candidate.get("title") or "").strip() or extracted["title"]
+            authors = authors or extracted["authors"]
+            year = year or extracted["year"]
+            venue = venue or extracted["venue"]
+            abstract = abstract or extracted["abstract"]
+            doi = doi or normalize_doi(extracted["doi"])
+            arxiv_id = arxiv_id or normalize_arxiv_id(extracted["arxiv_id"])
+            sections, references = parsed.sections, parsed.references
+            page_count, markdown = parsed.page_count, parsed.full_markdown
+            pdf_downloaded = True
+        else:
+            extra = f"DOI: {doi}" if doi else (f"arXiv: {arxiv_id}" if arxiv_id else "")
+            create_fallback_pdf_fn(dest_path, title, authors, abstract, extra)
+            tags = [metadata_only_tag]
+            body = abstract or f"{title}\n\n{', '.join(authors)}\n\n{placeholder_note}"
+            sections = [
+                {
+                    "section_key": "sec-1",
+                    "title": "Abstract",
+                    "level": 1,
+                    "page_start": 1,
+                    "page_end": 1,
+                    "content": body,
+                }
+            ]
+            references, page_count = [], 1
+            markdown = f"# {title}\n\n## Abstract\n\n{body}"
+            short_summary = await generate_short_summary(
+                llm_router, title=title, abstract=abstract, markdown=markdown, language=lang
+            )
+            pdf_downloaded = False
+            pdf_source = "none"
+
+        paper = repo.create_paper(
+            paper_id=paper_id,
+            project_id=project_id,
             title=title,
             authors=authors,
             year=year,
@@ -1270,13 +1328,21 @@ async def import_discover_candidate(
             arxiv_id=arxiv_id,
             venue=venue,
             abstract=abstract,
-        ),
-        file_path=str(dest_path),
-        short_summary=short_summary,
-        page_count=page_count,
-        parsed_markdown=markdown,
-        is_indexed=False,
-    )
+            csl_json=build_csl_json(
+                title=title,
+                authors=authors,
+                year=year,
+                doi=doi,
+                arxiv_id=arxiv_id,
+                venue=venue,
+                abstract=abstract,
+            ),
+            file_path=str(dest_path),
+            short_summary=short_summary,
+            page_count=page_count,
+            parsed_markdown=markdown,
+            is_indexed=False,
+        )
     if tags:
         repo.update_paper(paper.id, PaperUpdate(tags=tags))
     indexed = await index_paper_fn(repo, rag, paper, sections, references)

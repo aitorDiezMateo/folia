@@ -6,20 +6,21 @@ import json
 import logging
 import re
 import shutil
-import sys
+import threading
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, Literal
 
 import pymupdf
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from backend import __version__
+from backend.agent.auth import AgentActionError, current_principal, make_agent_router
 from backend.config import settings
 from backend.db.database import Database, get_db
 from backend.db.models import (
@@ -59,7 +60,6 @@ from backend.discover.service import (
 from backend.discover.service import (
     search_papers as discover_search_papers,
 )
-from backend.ingestion.chunker import chunk_paper_sections
 from backend.ingestion.figures import extract_paper_figures
 from backend.ingestion.metadata import (
     build_csl_json,
@@ -115,7 +115,10 @@ from backend.llm.generators import (
     translate_cached_block,
 )
 from backend.llm.providers import LLMError, LLMRouter, fetch_provider_models
+from backend.mcp import clients as mcp_clients
 from backend.rag.engine import HybridRAGEngine
+from backend.rag.indexer import index_status
+from backend.rag.local_models import MODELS, downloader
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +156,9 @@ def get_rag(db: Database = Depends(get_db)) -> HybridRAGEngine:
 
 def _make_router(repo: Repository, paper_id: str = "", operation: str = "") -> LLMRouter:
     """A router that writes every call to the usage ledger."""
+    principal = current_principal()
+    if principal is not None and principal.actor_type == "agent":
+        return make_agent_router(repo, paper_id, operation)  # an agent's spending limits apply
     return LLMRouter(
         repo.get_all_settings(),
         usage_recorder=repo.record_llm_usage,
@@ -299,13 +305,7 @@ async def _index_paper(
 ) -> PaperOut:
     repo.replace_sections(paper.id, sections)
     repo.set_references(paper.id, references)
-    chunks = chunk_paper_sections(
-        paper_id=paper.id,
-        paper_title=paper.title,
-        year=paper.year,
-        sections=sections,
-    )
-    await rag.index_paper(paper.id, chunks)
+    await rag.index_paper(paper, sections)
     _sync_bib_for_project(repo, paper.project_id)
     updated = repo.get_paper(paper.id)
     assert updated is not None
@@ -335,7 +335,6 @@ async def health(db: Database = Depends(get_db)) -> dict[str, Any]:
     return {
         "status": "ok",
         "version": __version__,
-        "sqlite_vec": db.vec_available,
         "db_path": str(db.db_path),
     }
 
@@ -1774,6 +1773,27 @@ async def hybrid_search(payload: SearchRequest, rag: HybridRAGEngine = Depends(g
     )
 
 
+@router.get("/search/index")
+async def search_index_status(rag: HybridRAGEngine = Depends(get_rag)) -> dict[str, Any]:
+    return index_status(rag)
+
+
+class ModelDownloadRequest(BaseModel):
+    model: str
+
+
+@router.post("/search/model/download")
+async def download_search_model(
+    payload: ModelDownloadRequest, rag: HybridRAGEngine = Depends(get_rag)
+) -> dict[str, Any]:
+    if payload.model not in MODELS:
+        raise HTTPException(status_code=404, detail="Unknown search model")
+    if not downloader.running:
+        threading.Thread(target=downloader.download, args=(payload.model,), daemon=True).start()
+        await asyncio.sleep(0.1)  # let the first status already say "running"
+    return index_status(rag)
+
+
 # ---------- Multimodal Q&A Chat & Pinning ----------
 @router.get("/papers/{paper_id}/chat", response_model=list[ChatMessageOut])
 async def get_chat_history(paper_id: str, repo: Repository = Depends(get_repo)) -> list[ChatMessageOut]:
@@ -2202,44 +2222,69 @@ async def mcp_info() -> dict[str, Any]:
         MCP_TOOLS_MANIFEST,
     )
 
-    repo_root = str(Path(__file__).resolve().parent.parent.parent)
     http_url = f"http://{settings.host}:{settings.port}/mcp"
+    try:
+        entry: dict[str, Any] = mcp_clients.server_entry()
+        problem = ""
+    except AgentActionError as exc:
+        entry, problem = {}, f"{exc.message} {exc.suggested_fix}"
     return {
-        "server_name": "folia-local",
-        "protocol": "mcp-2.0",
+        "server_name": "folia",
         "tools": list(MCP_TOOLS_MANIFEST),
         "resources": list(MCP_RESOURCES_MANIFEST),
         "prompts": list(MCP_PROMPTS_MANIFEST),
         "streamable_http_url": http_url,
+        "problem": problem,
+        "config_snippet": {"mcpServers": {"folia": entry}} if entry else {},
         "http_config_snippet": {
             "mcpServers": {
-                "folia": {
-                    "url": http_url,
-                }
+                "folia": {"url": http_url, "headers": {"Authorization": "Bearer <TOKEN>"}},
             }
         },
-        "command": sys.executable,
-        "args": ["-m", "backend.mcp.server"],
-        "cwd": repo_root,
-        "cli_example": "uv run --project backend folia --agent-manifest",
-        "skill_path": f"{repo_root}/agent-kit/SKILL.md",
-        "config_snippet": {
-            "mcpServers": {
-                "folia": {
-                    "command": "uv",
-                    "args": [
-                        "run",
-                        "--project",
-                        f"{repo_root}/backend",
-                        "python",
-                        "-m",
-                        "backend.mcp.server",
-                    ],
-                    "env": {"FOLIA_DATA_DIR": str(settings.data_dir)},
-                }
-            }
-        },
+        # The extension carries the bridge program, which a source checkout may not have built.
+        "has_extension": mcp_clients.bridge_executable() is not None,
     }
+
+
+@router.get("/mcp/clients")
+def list_mcp_clients() -> dict[str, Any]:
+    """The agent apps that Folia can connect to, and whether each one is connected."""
+    return {"clients": mcp_clients.list_apps()}
+
+
+@router.put("/mcp/clients/{app_id}")
+def connect_mcp_client(app_id: str) -> dict[str, Any]:
+    return _change_mcp_client(mcp_clients.connect, app_id)
+
+
+@router.delete("/mcp/clients/{app_id}")
+def disconnect_mcp_client(app_id: str) -> dict[str, Any]:
+    return _change_mcp_client(mcp_clients.disconnect, app_id)
+
+
+def _change_mcp_client(change: Callable[[str], dict[str, Any]], app_id: str) -> dict[str, Any]:
+    try:
+        return change(app_id)
+    except AgentActionError as exc:
+        raise HTTPException(exc.http_status, f"{exc.message} {exc.suggested_fix}") from exc
+    except OSError as exc:
+        raise HTTPException(500, f"Could not write the app's configuration: {exc}") from exc
+
+
+@router.get("/mcp/bundle")
+def download_mcp_bundle() -> Response:
+    from backend.mcp.server import TOOLS
+
+    tools = [{"name": t.fn.__name__, "description": t.title} for t in TOOLS]
+    try:
+        data = mcp_clients.desktop_extension(tools)
+    except AgentActionError as exc:
+        raise HTTPException(exc.http_status, f"{exc.message} {exc.suggested_fix}") from exc
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": 'attachment; filename="folia.mcpb"'},
+    )
 
 
 # ---------- Studio 2.0: Artifact Library ----------
@@ -2337,7 +2382,6 @@ async def paper_algorithm_spec(
     payload: AlgorithmSpecRequest = AlgorithmSpecRequest(),
     repo: Repository = Depends(get_repo),
 ) -> dict[str, Any]:
-    from backend.agent.auth import AgentActionError, current_principal, make_agent_router
     from backend.agent.service import extract_algorithm_spec_for_paper
 
     paper = repo.get_paper(paper_id)

@@ -18,6 +18,7 @@ import type {
   TokenBudgetMode,
 } from '../../types/folia';
 import { scrollMotion } from '../../services/platform';
+import { PaperAlerts } from '../common/PaperAlerts';
 import { Button, IconButton, ResizeHandle, Segmented, SkeletonLines } from '../common/ui';
 import { CopilotPanel } from '../copilot/CopilotPanel';
 import { Explorer } from './Explorer';
@@ -63,6 +64,8 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
     notify,
   } = useFoliaStore();
   const pdfVersion = useFoliaStore((s) => s.pdfVersions[paper.id] || 0);
+  const allAlerts = useFoliaStore((s) => s.alerts);
+  const alerts = useMemo(() => allAlerts.filter((a) => a.paper_id === paper.id), [allAlerts, paper.id]);
   const windowWidth = useWindowWidth();
   const lang = readerLanguage(paper, settings);
   const tokenBudgetMode = (settings.token_budget_mode as TokenBudgetMode) || 'balanced';
@@ -261,6 +264,11 @@ export const ReaderWorkspace: React.FC<{ paper: Paper }> = ({ paper }) => {
           </IconButton>
         </div>
       </div>
+
+      <PaperAlerts
+        alerts={alerts}
+        className="max-h-[40%] shrink-0 overflow-y-auto rounded-none border-b border-line"
+      />
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {showExplorer && (

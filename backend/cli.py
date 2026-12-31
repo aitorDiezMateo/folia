@@ -36,13 +36,13 @@ from backend.agent.service import (
     read_paper_section,
     search_library_grounded,
     snowball_literature_compact,
-    verify_claim,
 )
 from backend.config import settings
 from backend.db.database import Database, set_db
 from backend.db.models import ProjectCreate
 from backend.db.repositories import Repository
 from backend.rag.engine import HybridRAGEngine
+from backend.research.evidence import find_evidence
 
 AGENT_MANIFEST: dict[str, Any] = {
     "name": "folia",
@@ -60,7 +60,7 @@ AGENT_MANIFEST: dict[str, Any] = {
         "papers figures <paper_id> [--figure-number]": "List or inspect extracted figures.",
         "papers search <query> [--project-id] [--paper-id] [--top-k]": "Hybrid RAG search with verbatim excerpts.",
         "papers import <project_id> <identifier_or_pdf> [--parse-figures]": "Import DOI, arXiv ID, or local PDF.",
-        "papers verify <claim> [--project-id] [--paper-id]": "Verify claim with page-level evidence.",
+        "papers verify <claim> [--counter-claim] [--project-id] [--paper-id]": "Literal passages for and against a claim.",
         "papers algo-spec <paper_id> [--focus] [--no-save]": "Extract Paper -> Code algorithm spec.",
         "discover search <query> [--mode keyword|ai|direct] [--limit] [--oa-only]": "Federated academic search.",
         "discover graph <paper_ref> [--relation citations|references|related] [--limit]": "Citation snowballing.",
@@ -96,11 +96,11 @@ def _emit(payload: dict[str, Any], *, as_json: bool = True, exit_code: int = 0) 
 def _init_db(data_dir: str | None) -> tuple[Database, Repository, HybridRAGEngine]:
     if data_dir:
         db_path = Path(data_dir) / "folia.db"
-        db = Database(db_path, settings.embedding_dim)
+        db = Database(db_path)
         set_db(db)
     else:
         settings.ensure_dirs()
-        db = Database(settings.db_path, settings.embedding_dim)
+        db = Database(settings.db_path)
         set_db(db)
     repo = Repository(db)
     rag = HybridRAGEngine(db, repo)
@@ -165,7 +165,7 @@ def _build_parser() -> argparse.ArgumentParser:
     pv.add_argument("--project-id", default=None)
     pv.add_argument("--paper-id", default=None)
     pv.add_argument("--top-k", type=int, default=6)
-    pv.add_argument("--language", default="en")
+    pv.add_argument("--counter-claim", default="")
 
     pas = pap_sub.add_parser("algo-spec")
     pas.add_argument("paper_id")
@@ -348,15 +348,14 @@ async def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 )
                 return envelope_ok(res)
             if args.subcmd == "verify":
-                res = await verify_claim(
+                res = await find_evidence(
                     repo,
                     rag,
-                    make_agent_router(repo, args.paper_id or "", "verify_claim_cli"),
                     claim=args.claim,
+                    counter_claim=args.counter_claim,
                     project_id=args.project_id,
-                    paper_id=args.paper_id,
+                    paper_ids=[args.paper_id] if args.paper_id else None,
                     top_k=args.top_k,
-                    language=args.language,
                 )
                 return envelope_ok(res, untrusted_content=True)
             if args.subcmd == "algo-spec":

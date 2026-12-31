@@ -15,12 +15,12 @@ from backend.agent.service import (
     read_paper_section,
     search_library_grounded,
     snowball_literature_compact,
-    verify_claim,
 )
 from backend.config import settings
 from backend.db.database import Database
 from backend.db.repositories import Repository
 from backend.rag.engine import HybridRAGEngine
+from backend.research.evidence import find_evidence
 
 
 class FoliaClient:
@@ -229,7 +229,7 @@ class LocalFoliaClient:
 
     def __init__(self, db_path: Path | str | None = None, *, actor_name: str = "python-sdk") -> None:
         path = Path(db_path) if db_path else settings.db_path
-        self.db = Database(path, settings.embedding_dim)
+        self.db = Database(path)
         self.repo = Repository(self.db)
         self.rag = HybridRAGEngine(self.db, self.repo)
         self.principal = AgentPrincipal(actor_type="agent", name=actor_name, scopes=ALL_LOCAL_SCOPES)
@@ -267,9 +267,20 @@ class LocalFoliaClient:
         with use_principal(self.principal):
             return await import_paper_smart(self.repo, self.rag, project_id=project_id, identifier=identifier)
 
-    async def verify_claim(self, claim: str, *, project_id: str | None = None, paper_id: str | None = None) -> dict[str, Any]:
-        with use_principal(self.principal):
-            return await verify_claim(
-                self.repo, self.rag, make_agent_router(self.repo, paper_id or "", "sdk_verify"),
-                claim=claim, project_id=project_id, paper_id=paper_id,
-            )
+    async def find_evidence(
+        self,
+        claim: str,
+        *,
+        counter_claim: str = "",
+        project_id: str | None = None,
+        paper_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Literal passages, with their page, that speak for or against a claim."""
+        return await find_evidence(
+            self.repo,
+            self.rag,
+            claim=claim,
+            counter_claim=counter_claim,
+            project_id=project_id,
+            paper_ids=paper_ids,
+        )

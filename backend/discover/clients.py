@@ -42,6 +42,15 @@ _ARXIV_NS = {
 _s2_lock = asyncio.Lock()
 _s2_last_request_at = 0.0
 
+# arXiv asks for one request every three seconds.
+_ARXIV_MIN_INTERVAL = 3.0
+_arxiv_lock = asyncio.Lock()
+_arxiv_last_request_at = 0.0
+_ARXIV_STOPWORDS = frozenset(
+    "a an and are as at by de del el en for from how in is la las los of on or para por que the to un una "
+    "using vs what which with y".split()
+)
+
 
 class SourceError(RuntimeError):
     """Typed failure returned by an academic registry client."""
@@ -256,6 +265,39 @@ async def search_semantic_scholar(
     return [rec for row in rows if (rec := _s2_to_raw(row))]
 
 
+async def search_semantic_scholar_snippets(
+    query: str,
+    *,
+    api_key: str,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    limit: int = 20,
+    timeout: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Passages from inside open-access papers. Semantic Scholar only serves them with a key."""
+    if not query.strip() or not api_key.strip():
+        return []
+    params: dict[str, Any] = {"query": query.strip()[:300], "limit": max(1, min(int(limit), 50))}
+    if year_from is not None or year_to is not None:
+        params["year"] = f"{year_from or ''}-{year_to or ''}"
+    payload = await _s2_get(
+        f"{_S2_BASE}/graph/v1/snippet/search", params=params, api_key=api_key, timeout=timeout
+    )
+    out = []
+    for row in (payload or {}).get("data") or []:
+        snippet, paper = row.get("snippet") or {}, row.get("paper") or {}
+        text = fix_mojibake(re.sub(r"\s+", " ", str(snippet.get("text") or "")).strip())
+        if text and paper.get("title"):
+            out.append(
+                {
+                    "title": str(paper["title"]),
+                    "text": text[:700],
+                    "section": str(snippet.get("section") or ""),
+                }
+            )
+    return out
+
+
 async def get_semantic_scholar_paper(
     paper_ref: str,
     *,
@@ -463,7 +505,13 @@ async def _oa_get(
     if resp.status_code == 404:
         return None
     if resp.status_code == 429:
-        raise SourceError("rate_limited", "OpenAlex HTTP 429")
+        used_up = "budget" in resp.text.lower() and not params.get("api_key")
+        raise SourceError(
+            "rate_limited",
+            "The free daily quota without a key is used up. Add a free OpenAlex key in Settings."
+            if used_up
+            else "OpenAlex HTTP 429",
+        )
     if resp.status_code != 200:
         raise SourceError("error", f"OpenAlex HTTP {resp.status_code}")
     try:
@@ -484,7 +532,9 @@ async def search_openalex(
     sort: str = "relevance",
     limit: int = 20,
     timeout: float = 10.0,
+    semantic: bool = False,
 ) -> list[dict[str, Any]]:
+    """``semantic`` matches by meaning instead of by words. It costs more of the daily quota."""
     cleaned = query.strip()
     if not cleaned:
         return []
@@ -499,12 +549,13 @@ async def search_openalex(
     if open_access_only:
         filters.append("is_oa:true")
     params: dict[str, Any] = {
-        "search": cleaned,
+        "search.semantic" if semantic else "search": cleaned,
         "per-page": max(1, min(int(limit), 50)),
         "select": _OA_SEARCH_SELECT,
-        "sort": sort_map.get(sort, "relevance_score:desc"),
         **_openalex_auth_params(api_key, mailto),
     }
+    if not semantic:  # semantic search only orders by relevance
+        params["sort"] = sort_map.get(sort, "relevance_score:desc")
     if filters:
         params["filter"] = ",".join(filters)
     payload = await _oa_get(f"{_OA_BASE}/works", params=params, timeout=timeout)
@@ -673,6 +724,43 @@ def _parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
     return out
 
 
+def arxiv_search_expression(query: str, *, every_word: bool = True) -> str:
+    """Folia's plain query in arXiv's syntax: quoted phrases stay together, other words are required."""
+    if re.search(r"\b(?:all|ti|abs|au|cat):", query):
+        return query
+    phrases = [p.strip() for p in re.findall(r'"([^"]+)"', query) if p.strip()]
+    rest = re.sub(r'"[^"]*"', " ", query)
+    words = [w for w in re.findall(r"[^\W_]+(?:[.'][^\W_]+)*", rest) if w.lower() not in _ARXIV_STOPWORDS]
+    terms = [f'all:"{p}"' for p in phrases] + [f"all:{w}" for w in dict.fromkeys(words)]
+    return (" AND " if every_word else " OR ").join(terms[:10]) or f"all:{query}"
+
+
+async def _arxiv_get(params: dict[str, Any], timeout: float) -> list[dict[str, Any]]:
+    global _arxiv_last_request_at
+    for attempt in range(2):
+        async with _arxiv_lock:
+            wait = _ARXIV_MIN_INTERVAL - (time.monotonic() - _arxiv_last_request_at)
+            if _arxiv_last_request_at > 0.0 and wait > 0:
+                await asyncio.sleep(wait)
+            _arxiv_last_request_at = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                resp = await client.get(_ARXIV_API_URL, params=params)
+        except httpx.TimeoutException as exc:
+            raise SourceError("timeout", f"arXiv timed out ({type(exc).__name__})") from exc
+        except httpx.HTTPError as exc:
+            raise SourceError("error", f"arXiv request failed ({type(exc).__name__})") from exc
+        if resp.status_code in (429, 503) and attempt == 0:
+            await asyncio.sleep(min(_parse_retry_after(resp.headers.get("retry-after"), 1), 6.0))
+            continue
+        if resp.status_code in (429, 503):
+            raise SourceError("rate_limited", f"arXiv HTTP {resp.status_code}")
+        if resp.status_code != 200:
+            raise SourceError("error", f"arXiv HTTP {resp.status_code}")
+        return _parse_arxiv_atom(resp.text)
+    return []
+
+
 async def search_arxiv(
     query: str,
     *,
@@ -690,40 +778,37 @@ async def search_arxiv(
         "sortOrder": "descending",
     }
     if norm_id := normalize_arxiv_id(cleaned):
-        params["id_list"] = norm_id
+        items = await _arxiv_get({**params, "id_list": norm_id}, timeout)
     else:
-        has_prefix = bool(re.search(r"\b(?:all|ti|abs|au|cat):", cleaned))
-        params["search_query"] = cleaned if has_prefix else f"all:{cleaned}"
         params["sortBy"] = "submittedDate" if sort == "recent" else "relevance"
-    try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            resp = await client.get(_ARXIV_API_URL, params=params)
-    except httpx.TimeoutException as exc:
-        raise SourceError("timeout", f"arXiv timed out ({type(exc).__name__})") from exc
-    except httpx.HTTPError as exc:
-        raise SourceError("error", f"arXiv request failed ({type(exc).__name__})") from exc
-    if resp.status_code == 429:
-        raise SourceError("rate_limited", "arXiv HTTP 429")
-    if resp.status_code != 200:
-        raise SourceError("error", f"arXiv HTTP {resp.status_code}")
+        strict = arxiv_search_expression(cleaned)
+        if year_from is not None or year_to is not None:
+            dates = f"submittedDate:[{year_from or 1991}01010000 TO {year_to or 2100}12312359]"
+        else:
+            dates = ""
 
-    items = _parse_arxiv_atom(resp.text)
-    if year_from is not None or year_to is not None:
-        filtered: list[dict[str, Any]] = []
-        for item in items:
-            yr = item.get("year")
-            if yr is None:
-                continue
-            if year_from is not None and yr < year_from:
-                continue
-            if year_to is not None and yr > year_to:
-                continue
-            filtered.append(item)
-        return filtered
-    return items
+        def with_dates(expression: str) -> str:
+            return f"({expression}) AND {dates}" if dates else expression
+
+        items = await _arxiv_get({**params, "search_query": with_dates(strict)}, timeout)
+        loose = arxiv_search_expression(cleaned, every_word=False)
+        if not items and loose != strict and sort != "recent":
+            items = await _arxiv_get({**params, "search_query": with_dates(loose)}, timeout)
+    return [
+        rec
+        for rec in items
+        if (year_from is None or (rec["year"] is not None and rec["year"] >= year_from))
+        and (year_to is None or (rec["year"] is not None and rec["year"] <= year_to))
+    ]
 
 
 # ---------- Crossref ----------
+def polite_headers(email: str = "") -> dict[str, str]:
+    """Identifies the program; the contact address only when the user has set one."""
+    contact = f" (mailto:{email.strip()})" if email.strip() else ""
+    return {"User-Agent": f"Folia/1.0{contact}"}
+
+
 async def lookup_crossref_doi(
     doi: str,
     *,
@@ -733,12 +818,10 @@ async def lookup_crossref_doi(
     norm = normalize_doi(doi)
     if not norm:
         return None
-    mailto = email.strip() or "folia@local.dev"
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(
-                f"https://api.crossref.org/works/{norm}",
-                headers={"User-Agent": f"FoliaResearchIDE/1.0 (mailto:{mailto})"},
+                f"https://api.crossref.org/works/{norm}", headers=polite_headers(email)
             )
     except Exception:
         return None
@@ -748,6 +831,11 @@ async def lookup_crossref_doi(
         msg = resp.json().get("message") or {}
     except ValueError:
         return None
+    return crossref_to_raw(msg)
+
+
+def crossref_to_raw(msg: dict[str, Any]) -> dict[str, Any] | None:
+    norm = normalize_doi(msg.get("DOI"))
     titles = msg.get("title") or []
     title = fix_mojibake(str(titles[0]).strip()) if titles else ""
     if not title:

@@ -23,15 +23,21 @@ import type {
   DiscoverRecommendationsResponse,
   DiscoverSearchRequest,
   DiscoverSearchResponse,
+  DiscoverSourceStatus,
+  ExtractionTable,
+  ExtractionTableSummary,
   Highlight,
   InlineCitationCardData,
   LanguageCode,
   LiteratureWatcher,
   LivingBlock,
+  McpClientApp,
+  McpInfo,
   MicroSimData,
   NormalizedRect,
   NotationEntry,
   Paper,
+  PaperAlert,
   PaperFigure,
   PaperReference,
   PaperSection,
@@ -39,8 +45,12 @@ import type {
   PrerequisiteGraphData,
   Project,
   ProviderModelsCatalog,
+  ReviewDecision,
+  ReviewLog,
+  ReviewSearch,
   ReviewerAuditData,
   SearchHit,
+  SearchIndexStatus,
   SkimmingLayers,
   SotaMatrixData,
   StudioArtifact,
@@ -60,10 +70,13 @@ const API_BASE =
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Set by the endpoints that name their errors, so the UI can say them in the reader's language. */
+  code: string;
+  constructor(message: string, status: number, code = '') {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -74,14 +87,19 @@ export const isMissingEndpoint = (err: unknown): boolean =>
 async function toApiError(resp: Response): Promise<ApiError> {
   const text = await resp.text().catch(() => '');
   let message = text;
+  let code = '';
   try {
     const detail = JSON.parse(text)?.detail;
     if (typeof detail === 'string') message = detail;
+    else if (detail?.error?.message) {
+      message = [detail.error.message, detail.error.suggested_fix].filter(Boolean).join(' ');
+      code = detail.error.code || '';
+    }
     else if (Array.isArray(detail) && detail[0]?.msg) message = detail[0].msg;
   } catch {
     // Not JSON: keep the raw body.
   }
-  return new ApiError(message.slice(0, 240) || `HTTP ${resp.status}`, resp.status);
+  return new ApiError(message.slice(0, 240) || `HTTP ${resp.status}`, resp.status, code);
 }
 
 /**
@@ -237,7 +255,7 @@ export const api = {
     return version ? `${url}${url.includes('?') ? '&' : '?'}v=${version}` : url;
   },
 
-  health: () => request<{ status: string; version: string; sqlite_vec: boolean; db_path: string }>('/api/health'),
+  health: () => request<{ status: string; version: string; db_path: string }>('/api/health'),
 
   // Projects
   listProjects: () => request<Project[]>('/api/projects'),
@@ -541,7 +559,101 @@ export const api = {
   /** `refresh` asks the providers again instead of using the sidecar's cached list. */
   listProviderModels: (refresh = false) =>
     request<ProviderModelsCatalog>(`/api/providers/models?refresh=${refresh}`),
-  getMcpInfo: () => request<Record<string, any>>('/api/mcp/info'),
+  getMcpInfo: () => request<McpInfo>('/api/mcp/info'),
+  listMcpClients: () => request<{ clients: McpClientApp[] }>('/api/mcp/clients'),
+  connectMcpClient: (id: string) => request<McpClientApp>(`/api/mcp/clients/${id}`, { method: 'PUT' }),
+  disconnectMcpClient: (id: string) => request<McpClientApp>(`/api/mcp/clients/${id}`, { method: 'DELETE' }),
+  downloadMcpBundle: async (): Promise<Blob> => {
+    const resp = await reach('/api/mcp/bundle');
+    if (!resp.ok) throw await toApiError(resp);
+    return resp.blob();
+  },
+  getSearchIndex: () => request<SearchIndexStatus>('/api/search/index'),
+  downloadSearchModel: (model: string) =>
+    request<SearchIndexStatus>('/api/search/model/download', { method: 'POST', body: JSON.stringify({ model }) }),
+
+  // Retractions, corrections and new versions
+  listAlerts: () => request<PaperAlert[]>('/api/alerts'),
+  checkAlerts: (body: { project_id?: string; paper_id?: string }) =>
+    request<{ checked: number; created: number; alerts: PaperAlert[] }>('/api/alerts/check', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  dismissAlert: (alertId: string) =>
+    request<{ dismissed: boolean }>(`/api/alerts/${alertId}/dismiss`, { method: 'POST' }),
+
+  /** What is on screen, so that an agent can be asked about "this paragraph". An empty body clears it. */
+  reportReading: (body: {
+    paper_id?: string;
+    project_id?: string;
+    page?: number;
+    section_key?: string;
+    selected_text?: string;
+    view?: string;
+  }) => request<void>('/api/reading-context', { method: 'POST', body: JSON.stringify(body) }),
+
+  // Review log
+  getReview: (projectId: string) => request<ReviewLog>(`/api/projects/${projectId}/review`),
+  recordReviewSearch: (
+    projectId: string,
+    body: {
+      query: string;
+      params: Record<string, unknown>;
+      source_status: Record<string, DiscoverSourceStatus>;
+      candidates: DiscoverCandidate[];
+    }
+  ) =>
+    request<ReviewSearch>(`/api/projects/${projectId}/review/searches`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  repeatReviewSearch: (projectId: string, searchId: string) =>
+    request<ReviewSearch>(`/api/projects/${projectId}/review/searches/${searchId}/repeat`, { method: 'POST' }),
+  putReviewDecision: (
+    projectId: string,
+    body: Pick<ReviewDecision, 'title' | 'identifier' | 'year' | 'decision' | 'reason' | 'stage'>
+  ) => request<unknown>(`/api/projects/${projectId}/review/decisions`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteReviewDecision: (projectId: string, key: string) =>
+    request<{ deleted: boolean }>(`/api/projects/${projectId}/review/decisions?key=${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
+  exportReview: (projectId: string, format: 'markdown' | 'csv') =>
+    request<string>(`/api/projects/${projectId}/review/export?format=${format}`),
+
+  // Extraction tables
+  listTables: (projectId: string) => request<ExtractionTableSummary[]>(`/api/projects/${projectId}/tables`),
+  createTable: (
+    projectId: string,
+    body: { title?: string; columns?: Array<{ label: string; question?: string }>; paper_ids?: string[]; language: string }
+  ) => request<ExtractionTable>(`/api/projects/${projectId}/tables`, { method: 'POST', body: JSON.stringify(body) }),
+  getTable: (tableId: string) => request<ExtractionTable>(`/api/tables/${tableId}`),
+  updateTable: (
+    tableId: string,
+    body: {
+      title?: string;
+      add_columns?: Array<{ label: string; question?: string }>;
+      remove_column?: string;
+      paper_ids?: string[];
+    }
+  ) => request<ExtractionTable>(`/api/tables/${tableId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteTable: (tableId: string) => request<{ deleted: boolean }>(`/api/tables/${tableId}`, { method: 'DELETE' }),
+  putTableCells: (
+    tableId: string,
+    cells: Array<{ paper_id: string; column: string; value: string; quote?: string }>
+  ) =>
+    request<{ saved: number; rejected: Array<{ paper_id: string; column?: string; why: string; reason?: string }> }>(
+      `/api/tables/${tableId}/cells`,
+      { method: 'PUT', body: JSON.stringify({ cells }) }
+    ),
+  autofillTable: (tableId: string, body: { paper_id?: string; language: string }) =>
+    request<{
+      saved: number;
+      rejected: Array<{ paper_id: string; column?: string; why: string; reason?: string }>;
+      failed_papers: number;
+      table: ExtractionTable;
+    }>(`/api/tables/${tableId}/autofill`, { method: 'POST', body: JSON.stringify(body) }),
+  exportTable: (tableId: string, format: 'markdown' | 'csv') =>
+    request<string>(`/api/tables/${tableId}/export?format=${format}`),
 
   // Token usage
   getUsage: (params?: { paper_id?: string; days?: number; hours?: number }) => {

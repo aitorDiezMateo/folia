@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  ClipboardList,
   RefreshCw,
   Search,
   Sparkles,
@@ -128,6 +129,9 @@ export const DiscoverView: React.FC = () => {
   const importDiscoverCandidate = useFoliaStore((s) => s.importDiscoverCandidate);
   const openPaperTab = useFoliaStore((s) => s.openPaperTab);
   const notify = useFoliaStore((s) => s.notify);
+  const selectProject = useFoliaStore((s) => s.selectProject);
+  const openLibraryTab = useFoliaStore((s) => s.openLibraryTab);
+  const setSettingsOpen = useFoliaStore((s) => s.setSettingsOpen);
 
   const [targetProjectId, setTargetProjectId] = useState<string>(activeProjectId || '');
   const effectiveProjectId = projects.some((p) => p.id === targetProjectId)
@@ -158,6 +162,9 @@ export const DiscoverView: React.FC = () => {
   const [graphStack, setGraphStack] = useState<GraphStep[]>([]);
   const [importingIds, setImportingIds] = useState<ReadonlySet<string>>(new Set());
   const [synthesis, setSynthesis] = useState<SynthesisState | null>(null);
+  /** The search that is already in a project's review log, so it is not saved twice. */
+  const [logged, setLogged] = useState<{ response: DiscoverSearchResponse; projectId: string } | null>(null);
+  const [logging, setLogging] = useState(false);
 
   const requestSeq = useRef(0);
   const aiLanguage: LanguageCode = String(settings.ai_language || uiLanguage).startsWith('es') ? 'es' : 'en';
@@ -415,6 +422,44 @@ export const DiscoverView: React.FC = () => {
     }
   };
 
+  const isLogged = Boolean(
+    logged && logged.response === searchResponse && logged.projectId === effectiveProjectId
+  );
+
+  const saveToReviewLog = async () => {
+    if (!searchResponse || !lastSearchArgs || !effectiveProjectId) return;
+    const response = searchResponse;
+    setLogging(true);
+    try {
+      const saved = await api.recordReviewSearch(effectiveProjectId, {
+        query: response.query,
+        params: {
+          mode: response.mode,
+          // The words that were sent to each source, which is what a methods section has to report.
+          queries: response.mode === 'ai' ? response.plan?.queries || [] : [],
+          sources: lastSearchArgs.sources.length < ALL_SOURCES.length ? lastSearchArgs.sources : [],
+          year_from: response.plan?.year_from ?? lastSearchArgs.yearFrom,
+          year_to: response.plan?.year_to ?? null,
+          open_access_only: lastSearchArgs.openAccessOnly,
+          sort: lastSearchArgs.sort,
+        },
+        source_status: response.source_status,
+        candidates: response.candidates.slice(0, 100),
+      });
+      setLogged({ response, projectId: effectiveProjectId });
+      notify(t('review.savedToast', { count: saved.new_count }), 'success');
+    } catch (err) {
+      notify(err instanceof Error && err.message ? err.message : t('app.requestFailed'), 'error');
+    } finally {
+      setLogging(false);
+    }
+  };
+
+  const openReviewLog = async () => {
+    if (effectiveProjectId !== activeProjectId) await selectProject(effectiveProjectId);
+    openLibraryTab('review');
+  };
+
   const handleImport = async (candidate: DiscoverCandidate) => {
     setImportingIds((prev) => new Set([...prev, candidate.candidate_id]));
     try {
@@ -478,6 +523,9 @@ export const DiscoverView: React.FC = () => {
     return '';
   };
 
+  const needsOpenAlexKey =
+    searchResponse?.source_status.openalex?.status === 'rate_limited' &&
+    !settings.academic_search?.openalex?.has_api_key;
   const effectiveProject = projects.find((p) => p.id === effectiveProjectId) || null;
   const exampleQueries = t('discover.exampleQueries', { returnObjects: true }) as string[];
   const isBusy = currentGraph ? currentGraph.status === 'loading' : searchStatus === 'loading';
@@ -793,6 +841,17 @@ export const DiscoverView: React.FC = () => {
                 {searchResponse.cached && <span>{t('discover.cached')}</span>}
               </div>
               <div className="flex items-center gap-1.5">
+                {activeCandidates.length > 0 && effectiveProjectId && (
+                  <Button
+                    variant="link"
+                    icon={isLogged ? <Check className="size-3.5" /> : <ClipboardList className="size-3.5" />}
+                    busy={logging}
+                    className="h-7 px-1.5 text-xs"
+                    onClick={() => void (isLogged ? openReviewLog() : saveToReviewLog())}
+                  >
+                    {isLogged ? t('review.open') : t('review.save')}
+                  </Button>
+                )}
                 {activeCandidates.length > 0 && (
                   <Button
                     variant="link"
@@ -816,6 +875,14 @@ export const DiscoverView: React.FC = () => {
                 </IconButton>
               </div>
             </div>
+            {needsOpenAlexKey && (
+              <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] leading-relaxed text-ink-2">
+                {t('discover.openalexQuota')}
+                <Button variant="link" size="sm" onClick={() => setSettingsOpen(true, 'academic')}>
+                  {t('discover.addKey')}
+                </Button>
+              </p>
+            )}
           </section>
         )}
 

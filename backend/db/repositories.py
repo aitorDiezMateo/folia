@@ -426,15 +426,25 @@ class Repository:
     def delete_paper(self, paper_id: str) -> bool:
         with self.db.connection() as conn:
             conn.execute("DELETE FROM chunks_fts WHERE paper_id = ?", (paper_id,))
-            if self.db.vec_available:
-                chunk_ids = [
-                    r["id"]
-                    for r in conn.execute("SELECT id FROM chunks WHERE paper_id = ?", (paper_id,)).fetchall()
-                ]
-                for cid in chunk_ids:
-                    conn.execute("DELETE FROM vec_chunks WHERE chunk_id = ?", (cid,))
             cur = conn.execute("DELETE FROM papers WHERE id = ?", (paper_id,))
             return cur.rowcount > 0
+
+    # ---------- Page text ----------
+    def replace_pages(self, paper_id: str, pages: list[tuple[int, str]]) -> None:
+        with self.db.connection() as conn:
+            conn.execute("DELETE FROM paper_pages WHERE paper_id = ?", (paper_id,))
+            conn.executemany(
+                "INSERT INTO paper_pages (paper_id, page_number, text) VALUES (?, ?, ?)",
+                [(paper_id, number, text) for number, text in pages],
+            )
+
+    def list_pages(self, paper_id: str) -> list[tuple[int, str]]:
+        with self.db.connection() as conn:
+            rows = conn.execute(
+                "SELECT page_number, text FROM paper_pages WHERE paper_id = ? ORDER BY page_number",
+                (paper_id,),
+            ).fetchall()
+            return [(int(r["page_number"]), r["text"]) for r in rows]
 
     # ---------- Paper Sections ----------
     def replace_sections(self, paper_id: str, sections: list[dict[str, Any]]) -> list[PaperSectionOut]:
@@ -1414,6 +1424,13 @@ class Repository:
                 (token_id,),
             )
 
+    def revoke_agent_tokens_named(self, name: str) -> None:
+        with self.db.connection() as conn:
+            conn.execute(
+                "UPDATE agent_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE name = ? AND revoked_at IS NULL",
+                (name,),
+            )
+
     def revoke_agent_token(self, token_id: str) -> bool:
         with self.db.connection() as conn:
             cur = conn.execute(
@@ -1608,6 +1625,7 @@ class Repository:
             checkpoint=_loads(r["checkpoint_json"], {}),
             result=_loads(r["result_json"], {}),
             error_message=r["error_message"] or "",
+            scopes=_loads(r["scopes_json"], None),
             created_at=str(r["created_at"] or ""),
             started_at=str(r["started_at"] or ""),
             finished_at=str(r["finished_at"] or ""),
@@ -1625,6 +1643,7 @@ class Repository:
         requires_approval: bool = False,
         budget_usd_limit: float = 1.0,
         params: dict[str, Any] | None = None,
+        scopes: list[str] | None = None,
     ) -> AgentRunOut:
         rid = str(uuid.uuid4())
         with self.db.connection() as conn:
@@ -1632,8 +1651,8 @@ class Repository:
                 """
                 INSERT INTO agent_runs (
                     id, kind, goal, project_id, paper_id, actor_name, status,
-                    requires_approval, budget_usd_limit, params_json
-                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+                    requires_approval, budget_usd_limit, params_json, scopes_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
                 """,
                 (
                     rid,
@@ -1645,6 +1664,7 @@ class Repository:
                     int(requires_approval),
                     float(budget_usd_limit),
                     json.dumps(params or {}, ensure_ascii=False),
+                    json.dumps(sorted(scopes)) if scopes is not None else "",
                 ),
             )
             r = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (rid,)).fetchone()

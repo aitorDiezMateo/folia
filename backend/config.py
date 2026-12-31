@@ -20,13 +20,20 @@ def _default_data_dir() -> Path:
     return Path(__file__).resolve().parent.parent / ".folia"
 
 
+def install_dir() -> Path:
+    """The packaged app's folder: it holds the window, the bridge, the model and ``sidecar/``."""
+    folder = Path(sys.executable).resolve().parent
+    return folder.parent if folder.name == "sidecar" else folder
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FOLIA_", env_file=".env", extra="ignore")
 
     data_dir: Path = Field(default_factory=_default_data_dir)
     host: str = "127.0.0.1"
     port: int = 8765
-    embedding_dim: int = 384
+    #: Extra host names Folia answers to, comma separated (behind a reverse proxy, for example).
+    allowed_hosts: str = ""
 
     @property
     def db_path(self) -> Path:

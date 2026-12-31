@@ -10,6 +10,7 @@ import type {
   DiscoverSeed,
   LanguageCode,
   Paper,
+  PaperAlert,
   PaperStatus,
   Project,
   ReaderViewMode,
@@ -31,6 +32,8 @@ interface Toast {
   tone?: 'info' | 'success' | 'error';
 }
 
+export type LibraryTab = 'papers' | 'review' | 'tables';
+
 interface UsageBadge {
   tokens: number;
   cost: number;
@@ -49,6 +52,12 @@ interface FoliaState {
   papers: Paper[];
   allPapersById: Record<string, Paper>;
   uploadingFiles: UploadItem[];
+  /** Retractions, corrections and new versions of every project, the serious ones first. */
+  alerts: PaperAlert[];
+  /** What the library shows of the open project. */
+  libraryTab: LibraryTab;
+  /** The extraction table on screen; null for the list of tables. */
+  openTableId: string | null;
 
   // Reading tabs
   openTabs: string[];
@@ -117,6 +126,12 @@ interface FoliaState {
   dismissUpload: (id: string) => void;
   updatePaper: (paperId: string, patch: Record<string, any>) => Promise<void>;
   deletePaper: (paperId: string) => Promise<void>;
+  refreshAlerts: () => Promise<void>;
+  /** Asks Crossref and arXiv about the papers of the open project. */
+  checkAlerts: () => Promise<void>;
+  dismissAlert: (alertId: string) => Promise<void>;
+  /** Goes to a part of the open project, from anywhere in the app. */
+  openLibraryTab: (tab: LibraryTab, tableId?: string | null) => void;
 
   openPaperTab: (paperId: string, initialPage?: number) => void;
   closePaperTab: (paperId: string) => void;
@@ -213,6 +228,9 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
     papers: [],
     allPapersById: {},
     uploadingFiles: [],
+    alerts: [],
+    libraryTab: 'papers',
+    openTableId: null,
 
     openTabs: [],
     activeTabId: null,
@@ -289,6 +307,7 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
         if (project) await get().refreshProjectData(project.id);
         void get().refreshUsageBadge();
         void get().refreshAgentBadge();
+        void get().refreshAlerts();
       } catch {
         set({ backendOnline: false });
       } finally {
@@ -305,7 +324,11 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
         statusFilter: 'all',
         activeTabId: null,
         ...(switching
-          ? { papers: Object.values(get().allPapersById).filter((p) => p.project_id === projectId), groups: [] }
+          ? {
+              papers: Object.values(get().allPapersById).filter((p) => p.project_id === projectId),
+              groups: [],
+              openTableId: null,
+            }
           : {}),
       });
       try {
@@ -351,8 +374,9 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
       else set({ activeProjectId: null, papers: [], groups: [], activeGroupId: null });
     },
 
-    setActiveGroupId: (groupId) => set({ activeGroupId: groupId }),
-    setStatusFilter: (status) => set({ statusFilter: status }),
+    // Both filter the list of papers, so they bring it back.
+    setActiveGroupId: (groupId) => set({ activeGroupId: groupId, libraryTab: 'papers' }),
+    setStatusFilter: (status) => set({ statusFilter: status, libraryTab: 'papers' }),
 
     createGroup: async (name, color) => {
       const pid = get().activeProjectId;
@@ -499,6 +523,44 @@ export const useFoliaStore = create<FoliaState>((set, get) => {
       await get().refreshProjectData();
       get().notify(i18n.t('library.paperRemoved'));
     },
+
+    refreshAlerts: async () => {
+      try {
+        set({ alerts: await api.listAlerts() });
+      } catch {
+        // Notices are extra information: the library works without them.
+      }
+    },
+
+    checkAlerts: async () => {
+      const pid = get().activeProjectId;
+      if (!pid) return;
+      try {
+        const res = await api.checkAlerts({ project_id: pid });
+        await get().refreshAlerts();
+        get().notify(
+          res.checked
+            ? `${i18n.t('alerts.checked', { count: res.checked })} ${i18n.t(res.created ? 'alerts.found' : 'alerts.foundNone', { count: res.created })}`
+            : i18n.t('alerts.nothingToCheck')
+        );
+      } catch (err) {
+        get().notify(errorText(err, i18n.t('app.requestFailed')), 'error');
+      }
+    },
+
+    dismissAlert: async (alertId) => {
+      const before = get().alerts;
+      set({ alerts: before.filter((a) => a.id !== alertId) });
+      try {
+        await api.dismissAlert(alertId);
+      } catch (err) {
+        set({ alerts: before });
+        get().notify(errorText(err, i18n.t('app.requestFailed')), 'error');
+      }
+    },
+
+    openLibraryTab: (tab, tableId = null) =>
+      set({ activeTabId: null, homeView: 'library', libraryTab: tab, openTableId: tableId }),
 
     openPaperTab: (paperId, initialPage) => {
       set((s) => {

@@ -32,7 +32,7 @@ LAB = {
 
 @pytest.fixture()
 def db(tmp_path: Path) -> Database:
-    database = Database(tmp_path / "test_folia.db", embedding_dim=384)
+    database = Database(tmp_path / "test_folia.db")
     set_db(database)
     return database
 
